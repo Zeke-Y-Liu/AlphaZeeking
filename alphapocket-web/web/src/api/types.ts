@@ -960,6 +960,67 @@ export interface BacktestPerAsset {
   corr: number | null;
 }
 
+/** Brinson 归因·按组合计（applib backtest.attribution.groups[]；效应经 Carino 链接）。 */
+export interface BacktestAttributionGroup {
+  group: string;
+  /** 基准在该组的权重（基准所在组 = 1，其余 0）。 */
+  w_bench: number;
+  avg_weight: number;
+  avg_active_weight: number;
+  /** 持仓期内平均漂移（期末再平衡前权重 − 期初权重）。 */
+  avg_drift: number;
+  total_return: number;
+  allocation: number;
+  selection: number;
+  interaction: number;
+  total: number;
+}
+
+/** 持仓期（再平衡周期）内单组明细。 */
+export interface BacktestAttributionPeriodGroup {
+  group: string;
+  w_start: number;
+  w_end: number;
+  w_bench: number;
+  ret: number;
+  bench_ret: number;
+  allocation: number;
+  selection: number;
+  interaction: number;
+  total: number;
+}
+
+export interface BacktestAttributionPeriod {
+  start: string;
+  end: string;
+  port_ret: number;
+  bench_ret: number;
+  active: number;
+  cost: number;
+  groups: BacktestAttributionPeriodGroup[];
+}
+
+/** Brinson 归因（applib backtest.json `attribution`；close 路径且基准可用时产出，否则缺失/`null`）。
+ *  按组合计 + 交易成本 = `excess.total`（算术超额）。 */
+export interface BacktestAttribution {
+  method: string;
+  group_by: 'market' | 'custom' | string;
+  benchmark_group: string;
+  group_of: Record<string, string>;
+  start: string;
+  end: string;
+  n_days: number;
+  port_total: number;
+  bench_total: number;
+  active_total: number;
+  groups: BacktestAttributionGroup[];
+  /** 交易成本效应（再平衡佣金，≤ 0；单列不摊入组）。 */
+  cost: number;
+  n_periods: number;
+  periods: BacktestAttributionPeriod[];
+  note?: string;
+}
+
 /** backtest.json 产物完整结构（downgraded 前端可直接读）。 */
 export interface BacktestPayload {
   portfolio: string;
@@ -981,6 +1042,7 @@ export interface BacktestPayload {
   yearly: Record<string, Record<string, number>>;
   per_asset: BacktestPerAsset[];
   cost: { n: number; total: number; avg_turnover: number };
+  attribution?: BacktestAttribution | null;
   data_quality?: {
     missing_bars: Record<string, number>;
     note?: string;

@@ -148,10 +148,22 @@ review 端点额外携带 `data_risk`（数据门禁不阻断评估；未全绿�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/api/v1/portfolios/{pid}/review` | `202` job；数据门禁不阻断评估：验证未全绿时照常提交，响应与 `runs.summary.data_risk` 携带数据风险提示（全绿为 `null`） |
-| POST | `/api/v1/portfolios/{pid}/backtest` | `{start?,end?,rf?,rebalance?,benchmark_secid?}` → `202` job |
+| POST | `/api/v1/portfolios/{pid}/backtest` | `{start?,end?,rf?,rebalance?,benchmark_secid?}` → `202` job；产物 `backtest.json` 含 `attribution`（Brinson 归因，见 §4.5.1） |
 | POST | `/api/v1/portfolios/{pid}/rebalance-plan` | `202` job；产出 plan（`status=draft`，引擎永不直接动仓位） |
 | GET | `/api/v1/plans/{plan_id}` | plan 详情 |
 | GET | `/api/v1/portfolios/{pid}/plans` | 组合的 plan 列表 |
+
+#### 4.5.1 回测归因 `backtest.json.attribution`
+
+close 路径且基准标的在日线中时产出；基准缺失或 next_vwap 路径为 `null`（前端不渲染归因卡）。
+
+- **分组**：默认按市场（secid 后缀 `SH`/`SZ`→`A`、`HK`、`US`，其余「其他」）；applib `run_backtest(groups={secid: 组})` 可覆盖（`group_by="custom"`）。`group_of` 给出 secid→组映射。
+- **基准**：视为所在组满权买入持有（`w_bench=1`，组基准收益 = 基准日收益），其余组基准权重 0；组合权重和 ≠ 1 时现金单列为 `CASH` 组（收益 0）。
+- **效应**（Brinson-Fachler，按日期初权重、毛收益口径）：配置 `(wp−wb)(rb,g−rb)`、选择 `wb(rp,g−rb,g)`、交互 `(wp−wb)(rp,g−rb,g)`——基准组配置效应恒 0。再平衡佣金单列为 `cost`（交易成本效应），不摊入组。
+- **链接**（Carino，两级）：各持仓期内 `Σ(配置+选择+交互)+cost = 该期主动收益`；全期 `Σgroups.total + cost = active_total = excess.total`（算术超额）。因此各期效应之和与全期按组合计存在平滑差异。链接不改变效应符号。
+- **窗口**：与「累计收益」同基期（首个交易日收盘净值为基期），即 `start = 次一交易日`。
+- **结构**：`{method, group_by, benchmark_group, group_of, start, end, n_days, port_total, bench_total, active_total, groups[{group, w_bench, avg_weight, avg_active_weight, avg_drift, total_return, allocation, selection, interaction, total}], cost, n_periods, periods[{start, end, port_ret, bench_ret, active, cost, groups[{group, w_start, w_end, w_bench, ret, bench_ret, allocation, selection, interaction, total}]}], note}`。`periods` 以再平衡日收期（buyhold 为单期；daily 为逐日）；`w_end` 为期末再平衡前的漂移权重，`avg_drift` 为各期 `w_end − w_start` 的均值。
+- `runs.summary` 字段冻结，不含归因；前端从 `backtest.json` 产物读取。
 
 ### 4.6 运行历史 / 任务 / 产物
 

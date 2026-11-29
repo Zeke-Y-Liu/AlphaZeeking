@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 回测页（T6.5）：参数表单（区间/再平衡/基准/rf）→ 提交 job 轮询 → 净值双线（ECharts）
-// + 八指标对比卡 + 年度月度收益表 + 标的贡献表 + 历史回测列表。数据源为最近一次 backtest run
+// + 八指标对比卡 + Brinson 归因表 + 年度月度收益表 + 标的贡献表 + 历史回测列表。数据源为最近一次 backtest run
 // 的 backtest.json 产物（runs.summary 仅有标量指标，无 series）。
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
@@ -15,6 +15,7 @@ import {
 } from '../api';
 import { ApiError } from '../api/types';
 import type {
+  BacktestAttributionPeriod,
   BacktestMetrics,
   BacktestPayload,
   BacktestRequest,
@@ -286,6 +287,98 @@ const assetRows = computed<Record<string, unknown>[]>(() =>
   })),
 );
 
+/* ── 收益归因（Brinson-Fachler，applib backtest.attribution） ──────
+ * 仅 close 路径且基准可用时产出；旧产物 / next_vwap 产物无此键 → 整卡不渲染。 */
+const attribution = computed(() => payload.value?.attribution ?? null);
+
+const attribColumns: ApTableColumn[] = [
+  { key: 'group', label: '分组' },
+  { key: 'avg_weight', label: '平均权重', align: 'right' },
+  { key: 'avg_active_weight', label: '平均主动权重', align: 'right' },
+  { key: 'allocation', label: '配置效应', align: 'right' },
+  { key: 'selection', label: '选择效应', align: 'right' },
+  { key: 'interaction', label: '交互效应', align: 'right' },
+  { key: 'total', label: '合计', align: 'right' },
+];
+
+const attribRows = computed<Record<string, unknown>[]>(() => {
+  const att = attribution.value;
+  if (!att) return [];
+  const rows: Record<string, unknown>[] = att.groups.map((g) => ({
+    key: g.group,
+    group: g.group,
+    avg_weight: fmtWeight(g.avg_weight),
+    avg_active_weight: fmtWeight(g.avg_active_weight),
+    allocation: fmtPct(g.allocation, 2),
+    selection: fmtPct(g.selection, 2),
+    interaction: fmtPct(g.interaction, 2),
+    total: fmtPct(g.total, 2),
+  }));
+  const sum = (k: 'allocation' | 'selection' | 'interaction'): string =>
+    fmtPct(att.groups.reduce((acc, g) => acc + g[k], 0), 2);
+  const blanks = { avg_weight: DASH, avg_active_weight: DASH };
+  rows.push(
+    {
+      key: 'cost',
+      group: '交易成本',
+      ...blanks,
+      allocation: DASH,
+      selection: DASH,
+      interaction: DASH,
+      total: fmtPct(att.cost, 2),
+    },
+    {
+      key: 'sum',
+      group: '合计（= 累计超额）',
+      ...blanks,
+      allocation: sum('allocation'),
+      selection: sum('selection'),
+      interaction: sum('interaction'),
+      total: fmtPct(att.active_total, 2),
+    },
+  );
+  return rows;
+});
+
+const ATTRIB_PERIODS_SHOWN = 12;
+
+const attribPeriodColumns: ApTableColumn[] = [
+  { key: 'span', label: '持仓期' },
+  { key: 'port_ret', label: '组合', align: 'right' },
+  { key: 'bench_ret', label: '基准', align: 'right' },
+  { key: 'active', label: '主动', align: 'right' },
+  { key: 'dominant', label: '主导效应', align: 'right' },
+];
+
+function fmtSignedPct(v: number, digits = 2): string {
+  const s = (v * 100).toFixed(digits);
+  return v > 0 ? `+${s}%` : `${s}%`;
+}
+
+/** 权重列：四舍五入到 0 的浮点噪声（-1e-17）显示 0.0%，不出 "-0.0%"。 */
+function fmtWeight(v: number): string {
+  return fmtPct(Math.abs(v) < 5e-4 ? 0 : v);
+}
+
+/** 持仓期主导效应：|合计| 最大的组（含交易成本），与 applib 报告同口径。 */
+function dominantEffect(p: BacktestAttributionPeriod): string {
+  const rows = [...p.groups.map((g) => ({ name: g.group, v: g.total })), { name: '交易成本', v: p.cost }];
+  const top = rows.reduce((a, b) => (Math.abs(b.v) > Math.abs(a.v) ? b : a));
+  return `${top.name} ${fmtSignedPct(top.v)}`;
+}
+
+const attribPeriodRows = computed<Record<string, unknown>[]>(() => {
+  const att = attribution.value;
+  if (!att) return [];
+  return att.periods.slice(-ATTRIB_PERIODS_SHOWN).map((p) => ({
+    span: `${fmtDate(p.start)} ~ ${fmtDate(p.end)}`,
+    port_ret: fmtPct(p.port_ret, 2),
+    bench_ret: fmtPct(p.bench_ret, 2),
+    active: fmtSignedPct(p.active),
+    dominant: dominantEffect(p),
+  }));
+});
+
 /* ── 净值曲线（ECharts 双线） ─────────────────── */
 const chartEl = ref<HTMLDivElement | null>(null);
 let chart: ECharts | null = null;
@@ -377,7 +470,7 @@ onUnmounted(() => {
   <main class="ap-page">
     <div class="ap-page__head">
       <h1 class="ap-title">回测 · {{ pf?.name ?? pfId }}</h1>
-      <p class="ap-page__desc">等权组合回测：净值双线、绩效对比、月度收益与标的贡献。</p>
+      <p class="ap-page__desc">等权组合回测：净值双线、绩效对比、Brinson 归因、月度收益与标的贡献。</p>
     </div>
 
     <div v-if="gateFailed" class="bt-gate" role="alert" data-test="bt-gate">
@@ -493,6 +586,39 @@ onUnmounted(() => {
               <span v-else class="ap-mono">{{ row.strategy }}</span>
             </template>
           </ApTable>
+        </ApCard>
+
+        <ApCard v-if="attribution" title="收益归因（Brinson）">
+          <p class="bt-meta">
+            <span>分组：{{ attribution.group_by === 'custom' ? '自定义' : '市场' }}</span>
+            <span>基准组 <b class="ap-mono">{{ attribution.benchmark_group }}</b></span>
+            <span>交易成本 <b class="ap-mono">{{ fmtPct(attribution.cost, 2) }}</b></span>
+            <span class="ap-muted">各效应合计 = 累计超额</span>
+            <b class="ap-mono" data-test="bt-attribution-total">{{ fmtPct(attribution.active_total, 2) }}</b>
+          </p>
+          <ApTable
+            :columns="attribColumns"
+            :rows="attribRows"
+            row-key="key"
+            density="compact"
+            data-test="bt-attribution"
+          />
+          <template v-if="attribPeriodRows.length">
+            <p class="bt-meta bt-meta--sub">
+              持仓期基准偏离：按再平衡周期共
+              <b class="ap-mono">{{ attribution.n_periods }}</b> 期<template
+                v-if="attribution.n_periods > ATTRIB_PERIODS_SHOWN"
+              >，仅列最近 {{ ATTRIB_PERIODS_SHOWN }} 期</template
+              >；主导效应取 |合计| 最大的组
+            </p>
+            <ApTable
+              :columns="attribPeriodColumns"
+              :rows="attribPeriodRows"
+              row-key="span"
+              density="compact"
+              data-test="bt-attribution-periods"
+            />
+          </template>
         </ApCard>
 
         <ApCard title="月度收益">
@@ -626,6 +752,9 @@ onUnmounted(() => {
   margin-bottom: var(--ap-sp-3);
   font-size: var(--ap-fs-sm);
   color: var(--ap-dim);
+}
+.bt-meta--sub {
+  margin-top: var(--ap-sp-3);
 }
 @media (max-width: 767px) {
   .bt-form {

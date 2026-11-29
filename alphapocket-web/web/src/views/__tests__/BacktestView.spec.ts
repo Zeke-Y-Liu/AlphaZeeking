@@ -130,6 +130,58 @@ function makePayload(over: Partial<BacktestPayload> = {}): BacktestPayload {
       },
     ],
     cost: { n: 0, total: 0, avg_turnover: 0 },
+    attribution: {
+      method: 'Brinson-Fachler + Carino 链接',
+      group_by: 'market',
+      benchmark_group: 'A',
+      group_of: { '510300.SH': 'A' },
+      start: '2020-01-02',
+      end: '2024-06-28',
+      n_days: 999,
+      port_total: 1.056,
+      bench_total: 0.5,
+      active_total: 0.556,
+      groups: [
+        {
+          group: 'A',
+          w_bench: 1,
+          avg_weight: 1,
+          avg_active_weight: 0,
+          avg_drift: 0,
+          total_return: 1.056,
+          allocation: 0,
+          selection: 0.56,
+          interaction: 0,
+          total: 0.56,
+        },
+      ],
+      cost: -0.004,
+      n_periods: 1,
+      periods: [
+        {
+          start: '2020-01-02',
+          end: '2024-06-28',
+          port_ret: 1.056,
+          bench_ret: 0.5,
+          active: 0.556,
+          cost: -0.004,
+          groups: [
+            {
+              group: 'A',
+              w_start: 1,
+              w_end: 1,
+              w_bench: 1,
+              ret: 1.06,
+              bench_ret: 0.5,
+              allocation: 0,
+              selection: 0.56,
+              interaction: 0,
+              total: 0.56,
+            },
+          ],
+        },
+      ],
+    },
     ...over,
   };
 }
@@ -230,8 +282,30 @@ describe('BacktestView', () => {
     expect(wrapper.find('[data-test="bt-per-asset"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="bt-chart"]').exists()).toBe(true);
 
+    // Brinson 归因：按组合计（含交易成本行与合计行）+ 持仓期表；合计 = 累计超额
+    const attrib = wrapper.find('[data-test="bt-attribution"]');
+    expect(attrib.exists()).toBe(true);
+    expect(attrib.text()).toContain('合计（= 累计超额）');
+    expect(attrib.text()).toContain('交易成本');
+    expect(wrapper.find('[data-test="bt-attribution-total"]').text()).toBe('55.60%');
+    const periods = wrapper.find('[data-test="bt-attribution-periods"]');
+    expect(periods.exists()).toBe(true);
+    expect(periods.text()).toContain('2020-01-02 ~ 2024-06-28');
+    expect(periods.text()).toContain('A +56.00%');
+
     // 历史回测列表项
     expect(wrapper.findAll('[data-test="bt-history-item"]')).toHaveLength(1);
+  });
+
+  it('产物无 attribution（旧产物 / next_vwap）→ 不渲染归因卡', async () => {
+    mGetPortfolio.mockResolvedValue(makePortfolio());
+    mListRuns.mockResolvedValue([makeRun()]);
+    mArtifact.mockResolvedValue(makePayload({ attribution: null }));
+
+    const { wrapper } = await mountBacktest();
+
+    expect(wrapper.find('[data-test="bt-attribution"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="bt-per-asset"]').exists()).toBe(true);
   });
 
   it('提交 409 VERIFY_GATE_FAILED → 门禁红条 + 数据页链接', async () => {

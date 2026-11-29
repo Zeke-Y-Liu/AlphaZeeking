@@ -426,6 +426,7 @@ def _next_vwap_core(bars: dict, portfolio: dict, *, start: str | None, end: str 
                  "n_deferred": n_deferred, "n_skipped": len(skipped),
                  "n_cancelled": cancelled,
                  "events": events},
+        "attribution": None,      # P1-a：份额制路径不产出 Brinson 归因
         "exec_orders": orders, "exec_skipped": skipped,
         "no_lookahead": {"check": "fail" if violations else "pass",
                          "n_orders": len(orders), "n_deferred": n_deferred,
@@ -475,7 +476,7 @@ def run_backtest(bars: dict, portfolio: dict, start: str | None = None,
                  gate_redistribute: bool = False,
                  rule_fn=None, exec_mode: str = "close",
                  cost_table: dict | None = None, constraints: dict | None = None,
-                 capital: float = 1_000_000.0) -> dict:
+                 capital: float = 1_000_000.0, groups: dict | None = None) -> dict:
     """组合回测主流程。
 
     ``ab_gate``（P1.4 辅助型条件变量）：引擎 A 买入需引擎 B 不持卖出信号——再平衡日先按
@@ -489,6 +490,10 @@ def run_backtest(bars: dict, portfolio: dict, start: str | None = None,
     ``portfolio.positions`` 须为动态标的**全集**（各期规则输出的并集）。每期目标权重
     记入 ``rule_targets``（per-asset 权重 = 各期持仓频率 × 该期 1/n_target 的均值）。
     默认 ``None`` 时行为与既有锚点逐位一致。
+
+    ``groups``（P1-a 归因分组）：``{secid: 组名}`` 覆盖默认的按市场分组（SH/SZ→A、HK→HK、
+    US→US，其余「其他」）。close 路径且基准可用时产出 ``attribution``（Brinson-Fachler
+    按日分解 + Carino 链接，合计恰等于 ``excess.total``；next_vwap 路径为 ``None``）。
     """
     if rebalance not in REBALANCE_CHOICES:
         raise ValueError(f"未知再平衡频率：{rebalance}（可选 {REBALANCE_CHOICES}）")
@@ -592,12 +597,24 @@ def run_backtest(bars: dict, portfolio: dict, start: str | None = None,
     gate_events: list[dict] = []
     rc_vars: list[float] = []
     rule_targets: list[dict] = []
+    # P1-a：基准日线（bars 缺基准 → None，归因不产出）与归因分组
+    bmap = ({r["dt"]: (r["pct"] if r["pct"] is not None else 0.0) for r in bars[benchmark_secid]}
+            if benchmark_secid and benchmark_secid in bars else None)
+    gmap = bench_group = None
+    if bmap is not None:
+        _og = groups or {}
+        gmap = {s: (_og.get(s) or _default_group(s)) for s in secids}
+        bench_group = _og.get(benchmark_secid) or _default_group(benchmark_secid)
+    att_days: list[dict] = []
     w, _ = _rule(dates[0])
     tgt0 = dict(w)
     nav, series, costs = 1.0, [], []
-    for d in dates:
+    for i, d in enumerate(dates):
         r = {s: rmap[s].get(d, 0.0) for s in secids}
         pr = sum(w[s] * r[s] for s in secids)
+        if gmap is not None and i:   # 归因窗口 i≥1（与「累计收益」同基期）：期初权重分组聚合
+            att_days.append({"dt": d, "pr": pr, "bench": bmap.get(d, 0.0),
+                             "groups": _brinson_day(w, r, gmap, bench_group, bmap.get(d, 0.0))})
         nav *= (1 + pr)
         series.append((d, nav))
         for s in secids:   # 权重随价格漂移
@@ -622,8 +639,7 @@ def run_backtest(bars: dict, portfolio: dict, start: str | None = None,
 
     # 基准：benchmark_secid 买入持有（同日期轴；标的缺失则降级为 None）
     bench = None
-    if benchmark_secid and benchmark_secid in bars:
-        bmap = {r["dt"]: (r["pct"] if r["pct"] is not None else 0.0) for r in bars[benchmark_secid]}
+    if bmap is not None:
         bnav, bseries, brets = 1.0, [], []
         for d in dates:
             r = bmap.get(d, 0.0)
@@ -633,6 +649,8 @@ def run_backtest(bars: dict, portfolio: dict, start: str | None = None,
         bname = names.get(benchmark_secid) or ("沪深300ETF" if benchmark_secid == "510300.SH" else benchmark_secid)
         bench = {"secid": benchmark_secid, "name": bname,
                  "series": bseries, "metrics": _metrics(bseries, brets, rf)}
+    attribution = (_build_attribution(att_days, rets, rebal, bench_group, gmap,
+                                      "custom" if groups else "market") if att_days else None)
 
     # 标的贡献（动态持仓：权重 = 各再平衡日「持仓频率 × 1/n_target」的均值）
     port_ret = rets
@@ -707,6 +725,8 @@ def run_backtest(bars: dict, portfolio: dict, start: str | None = None,
         # P1.4 条件门产物：门事件 + 平均持仓比（衰减系数；1.0=从未触发门）
         "gate": gate, "gate_damp": gate_damp, "gate_redistribute": gate_redistribute,
         "risk_contrib_var": (sum(rc_vars) / len(rc_vars)) if rc_vars else None,
+        # P1-a：Brinson 归因 + 持仓期基准偏离（基准缺失 → None）
+        "attribution": attribution,
         "data_quality": {"missing_bars": missing,
                          "note": "ETF/LOF 新浪不复权价 → 价格收益；513100 于 2022-01-14 份额折算日 pct 缺失按 0 计；缺 K 线按 0 收益",
                          "corporate_action": "513100.SH 2022-01-14 疑似份额折算（-80.5%），该日不计收益"},
@@ -724,9 +744,159 @@ def _corr(a: list[float], b: list[float]) -> float | None:
     return cov / math.sqrt(va * vb)
 
 
+# ── P1-a：Brinson 归因（close 路径，基准可用时产出）──────────────────────
+_MARKET_OF = {"SH": "A", "SZ": "A", "HK": "HK", "US": "US"}
+_ATTRIB_EFFECTS = ("allocation", "selection", "interaction")
+_ATTRIB_EPS = 1e-12
+
+
+def _default_group(secid: str) -> str:
+    """默认分组：按市场（secid 后缀 SH/SZ→A、HK→HK、US→US，其余「其他」）。"""
+    return _MARKET_OF.get(secid.rsplit(".", 1)[-1], "其他")
+
+
+def _brinson_day(w: dict, r: dict, gmap: dict, bench_group: str, r_b: float) -> dict[str, dict]:
+    """单日 Brinson-Fachler（期初权重、毛收益口径）→ {组: {wp, ret, allocation, selection, interaction}}。
+
+    基准组 w_b=1、r_b,g=r_b；其余组 w_b=0、r_b,g=0；Σw≠1 时加 CASH 组（权重 1−Σw、收益 0）。
+    恒有 Σ(A+S+I) = r_p,gross − r_b；``ret`` 为该组当日自身收益（组内按权重加权）。
+    """
+    acc: dict[str, list[float]] = {}
+    for s, rs in r.items():
+        ws = w.get(s, 0.0)
+        if ws:
+            a = acc.setdefault(gmap[s], [0.0, 0.0])
+            a[0] += ws
+            a[1] += ws * rs
+    cash = 1.0 - sum(a[0] for a in acc.values())
+    if abs(cash) > _ATTRIB_EPS:
+        acc.setdefault("CASH", [0.0, 0.0])[0] += cash
+    out = {}
+    for g, (wp, num) in acc.items():
+        rp = num / wp if wp else 0.0
+        wb, rbg = (1.0, r_b) if g == bench_group else (0.0, 0.0)
+        out[g] = {"wp": wp, "ret": rp,
+                  "allocation": (wp - wb) * (rbg - r_b),
+                  "selection": wb * (rp - rbg),
+                  "interaction": (wp - wb) * (rp - rbg)}
+    return out
+
+
+def _carino(effs: list[dict[str, float]], rp: list[float], rb: list[float]) -> list[dict[str, float]]:
+    """Carino 链接：各子期效应 ×k/k_i，使 Σ效应恰为整期算术超额 R_p − R_b。
+
+    k_i = (r_p,i − r_b,i) / (ln(1+r_p,i) − ln(1+r_b,i))，k = (R_p − R_b) / (ln(1+R_p) − ln(1+R_b))；
+    对数差 |·| < 1e-12（子期组合与基准收益同为 0）→ 该因子取 1。
+    """
+    R_p, R_b = _compound(rp) - 1.0, _compound(rb) - 1.0
+    ln_tot = math.log1p(R_p) - math.log1p(R_b)
+    k = (R_p - R_b) / ln_tot if abs(ln_tot) > _ATTRIB_EPS else 1.0
+    out = []
+    for eff, a, b in zip(effs, rp, rb, strict=True):
+        ln_i = math.log1p(a) - math.log1p(b)
+        k_i = (a - b) / ln_i if abs(ln_i) > _ATTRIB_EPS else 1.0
+        f = k / k_i
+        out.append({key: v * f for key, v in eff.items()})
+    return out
+
+
+def _sum_eff(effs: list[dict[str, float]]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for e in effs:
+        for key, v in e.items():
+            out[key] = out.get(key, 0.0) + v
+    return out
+
+
+def _build_attribution(days: list[dict], rets: list[float], rebal: set, bench_group: str,
+                       gmap: dict, group_by: str) -> dict | None:
+    """逐日归因原料 → ``attribution``：按组合计 + 按再平衡周期的持仓期表。
+
+    ``days[i]`` 对应 ``rets[i+1]``（归因窗口与「累计收益」同基期：首个交易日收盘净值为基期）。
+    两级 Carino 链接：期内逐日效应链接后合计 = 该期主动收益；各期效应再跨期链接后
+    合计 = R_p − R_b（= ``excess.total``）。交易成本（再平衡佣金）单列为 ``cost``，不摊入组。
+    """
+    n = len(days)
+    if not n:
+        return None
+    rp, rb = rets[1:], [x["bench"] for x in days]
+    raw = []
+    for x, a in zip(days, rp, strict=True):
+        eff = {f"{g}/{k}": v[k] for g, v in x["groups"].items() for k in _ATTRIB_EFFECTS}
+        eff["cost"] = a - x["pr"]            # 交易成本效应 = 实现收益 − 毛收益（≤0）
+        raw.append(eff)
+    bounds, lo = [], 0
+    for j, x in enumerate(days):
+        if x["dt"] in rebal:                 # 再平衡日收期
+            bounds.append((lo, j + 1))
+            lo = j + 1
+    if lo < n:
+        bounds.append((lo, n))
+
+    periods, p_eff = [], []
+    for lo, hi in bounds:
+        eff = _sum_eff(_carino(raw[lo:hi], rp[lo:hi], rb[lo:hi]))
+        port, bench = _compound(rp[lo:hi]) - 1.0, _compound(rb[lo:hi]) - 1.0
+        first, last = days[lo], days[hi - 1]
+        grows = []
+        for g in dict.fromkeys(g for x in days[lo:hi] for g in x["groups"]):
+            end = last["groups"].get(g)
+            row = {
+                "group": g,
+                "w_start": first["groups"].get(g, {"wp": 0.0})["wp"],
+                # 期末漂移权重（再平衡前）：期初权重 × (1+r) / (1+r_p)
+                "w_end": end["wp"] * (1 + end["ret"]) / (1 + last["pr"]) if end else 0.0,
+                "w_bench": 1.0 if g == bench_group else 0.0,
+                "ret": _compound([x["groups"][g]["ret"] for x in days[lo:hi] if g in x["groups"]]) - 1.0,
+                "bench_ret": bench if g == bench_group else 0.0,
+                **{k: eff.get(f"{g}/{k}", 0.0) for k in _ATTRIB_EFFECTS},
+            }
+            row["total"] = sum(row[k] for k in _ATTRIB_EFFECTS)
+            grows.append(row)
+        periods.append({"start": first["dt"], "end": last["dt"], "port_ret": port, "bench_ret": bench,
+                        "active": port - bench, "cost": eff.get("cost", 0.0), "groups": grows})
+        p_eff.append(eff)
+
+    top = _sum_eff(_carino(p_eff, [p["port_ret"] for p in periods], [p["bench_ret"] for p in periods]))
+    groups_out = []
+    for g in dict.fromkeys(g for x in days for g in x["groups"]):
+        wps = [x["groups"][g]["wp"] if g in x["groups"] else 0.0 for x in days]
+        wb = 1.0 if g == bench_group else 0.0
+        drifts = [next(gr for gr in p["groups"] if gr["group"] == g)["w_end"]
+                  - next(gr for gr in p["groups"] if gr["group"] == g)["w_start"]
+                  for p in periods if any(gr["group"] == g for gr in p["groups"])]
+        row = {
+            "group": g, "w_bench": wb,
+            "avg_weight": sum(wps) / n, "avg_active_weight": (sum(wps) - wb * n) / n,
+            "avg_drift": sum(drifts) / len(drifts),
+            "total_return": _compound([x["groups"][g]["ret"] for x in days if g in x["groups"]]) - 1.0,
+            **{k: top.get(f"{g}/{k}", 0.0) for k in _ATTRIB_EFFECTS},
+        }
+        row["total"] = sum(row[k] for k in _ATTRIB_EFFECTS)
+        groups_out.append(row)
+    R_p, R_b = _compound(rp) - 1.0, _compound(rb) - 1.0
+    return {
+        "method": "Brinson-Fachler + Carino 链接", "group_by": group_by,
+        "benchmark_group": bench_group, "group_of": gmap,
+        "start": days[0]["dt"], "end": days[-1]["dt"], "n_days": n,
+        "port_total": R_p, "bench_total": R_b, "active_total": R_p - R_b,
+        "groups": groups_out, "cost": top.get("cost", 0.0),
+        "n_periods": len(periods), "periods": periods,
+        "note": "按日期初权重分解（毛收益口径）：基准视为所在组满权买入持有，其余组基准权重 0；"
+                "Σw≠1 时现金单列为 CASH 组（收益 0）。再平衡佣金单列为「交易成本」效应。"
+                "各期效应经期内 Carino 链接后合计等于该期主动收益，全期合计经跨期链接后恰等于"
+                "累计超额（组合 − 基准），故各期效应之和与全期按组合计存在平滑差异。"
+                "归因窗口与「累计收益」同基期（首个交易日收盘净值为基期）。",
+    }
+
+
 # ── 渲染 ────────────────────────────────────────────────
 def _pct(v, d=1):
-    return "—" if v is None else f"{v * 100:.{d}f}%"
+    # 四舍五入到 0 的负浮点噪声（如 -1e-17）统一显示 0.0%，不出 "-0.0%"
+    if v is None:
+        return "—"
+    x = v * 100
+    return f"{0.0 if abs(x) < 0.5 * 10 ** -d else x:.{d}f}%"
 
 
 def _num(v, d=2):
@@ -782,6 +952,83 @@ def _svg_chart(bt: dict, w: int = 860, h: int = 260) -> str:
             f'<text x="{x0 + 150}" y="11" font-size="9" fill="#9C9585">--- {_bench_name(bt)}</text></svg>')
 
 
+def _attrib_lab(att: dict) -> str:
+    return f"按{'自定义' if att['group_by'] == 'custom' else '市场'}分组 · 基准组 `{att['benchmark_group']}`"
+
+
+def _dominant(p: dict) -> str:
+    """持仓期主导效应：|合计| 最大的组（含交易成本）。"""
+    g, v = max([(gr["group"], gr["total"]) for gr in p["groups"]] + [("交易成本", p["cost"])],
+               key=lambda t: abs(t[1]))
+    return f"{g} {v * 100:+.2f}%"
+
+
+def _render_attribution_md(att: dict) -> str:
+    """④ 收益归因：按组合计（Carino 链接后 = 累计超额）+ 持仓期基准偏离（最近 12 期）。"""
+    L = ["## ④ 收益归因（Brinson-Fachler）",
+         f"{_attrib_lab(att)} · 窗口 {att['start']} ~ {att['end']}（{att['n_days']} 交易日）\n",
+         "| 分组 | 平均权重 | 平均主动权重 | 期内平均漂移 | 区间收益 | 配置效应 | 选择效应 | 交互效应 | 合计 |",
+         "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for g in att["groups"]:
+        L.append(f"| {g['group']} | {_pct(g['avg_weight'])} | {_pct(g['avg_active_weight'])} "
+                 f"| {_pct(g['avg_drift'])} | {_pct(g['total_return'])} | {_pct(g['allocation'], 2)} "
+                 f"| {_pct(g['selection'], 2)} | {_pct(g['interaction'], 2)} | **{_pct(g['total'], 2)}** |")
+    s = {k: sum(g[k] for g in att["groups"]) for k in _ATTRIB_EFFECTS}
+    L.append(f"| 交易成本 | — | — | — | — | — | — | — | {_pct(att['cost'], 2)} |")
+    L.append(f"| **合计（= 累计超额）** | — | — | — | — | {_pct(s['allocation'], 2)} "
+             f"| {_pct(s['selection'], 2)} | {_pct(s['interaction'], 2)} | **{_pct(att['active_total'], 2)}** |\n")
+    ps = att["periods"]
+    L.append(f"持仓期基准偏离（按再平衡周期共 {len(ps)} 期{'，仅列最近 12 期' if len(ps) > 12 else ''}；"
+             f"主动效应 = 配置 + 选择 + 交互 + 交易成本）\n")
+    L.append("| 持仓期 | 组合 | 基准 | 主动 | 主导效应 |")
+    L.append("| --- | --- | --- | --- | --- |")
+    for p in ps[-12:]:
+        L.append(f"| {p['start']} ~ {p['end']} | {_pct(p['port_ret'], 2)} | {_pct(p['bench_ret'], 2)} "
+                 f"| **{_pct(p['active'], 2)}** | {_dominant(p)} |")
+    L.append("")
+    return "\n".join(L)
+
+
+def _render_attribution_html(att: dict) -> str:
+    """⑤ 收益归因（html，与 md 同构）。"""
+    grows = ""
+    for g in att["groups"]:
+        cells = "".join(f'<td class="mono {_cls(g[k])}">{_pct(g[k], 2)}</td>' for k in _ATTRIB_EFFECTS)
+        grows += (f'<tr><td><b>{g["group"]}</b><br><span class="mono" style="font-size:9px;color:var(--mute)">'
+                  f'基准权重 {_pct(g["w_bench"])}</span></td>'
+                  f'<td class="mono">{_pct(g["avg_weight"])}</td><td class="mono">{_pct(g["avg_active_weight"])}</td>'
+                  f'<td class="mono">{_pct(g["avg_drift"])}</td><td class="mono {_cls(g["total_return"])}">'
+                  f'{_pct(g["total_return"])}</td>{cells}'
+                  f'<td class="mono {_cls(g["total"])}"><b>{_pct(g["total"], 2)}</b></td></tr>')
+    s = {k: sum(g[k] for g in att["groups"]) for k in _ATTRIB_EFFECTS}
+    grows += (f'<tr><td>交易成本</td><td class="mono">—</td><td class="mono">—</td><td class="mono">—</td>'
+              f'<td class="mono">—</td><td class="mono">—</td><td class="mono">—</td><td class="mono">—</td>'
+              f'<td class="mono {_cls(att["cost"])}">{_pct(att["cost"], 2)}</td></tr>'
+              f'<tr><td><b>合计（= 累计超额）</b></td><td class="mono">—</td><td class="mono">—</td>'
+              f'<td class="mono">—</td><td class="mono">—</td>'
+              + "".join(f'<td class="mono {_cls(s[k])}">{_pct(s[k], 2)}</td>' for k in _ATTRIB_EFFECTS)
+              + f'<td class="mono {_cls(att["active_total"])}"><b>{_pct(att["active_total"], 2)}</b></td></tr>')
+    ps = att["periods"]
+    prows = "".join(
+        f'<tr><td class="mono">{p["start"]} ~ {p["end"]}</td>'
+        f'<td class="mono {_cls(p["port_ret"])}">{_pct(p["port_ret"], 2)}</td>'
+        f'<td class="mono {_cls(p["bench_ret"])}">{_pct(p["bench_ret"], 2)}</td>'
+        f'<td class="mono {_cls(p["active"])}"><b>{_pct(p["active"], 2)}</b></td>'
+        f'<td class="mono">{_dominant(p)}</td></tr>' for p in ps[-12:])
+    return f"""<h2>⑤ 收益归因<em>Brinson Attribution</em></h2>
+<div class="card"><table><tr><th>分组</th><th>平均权重</th><th>平均主动权重</th><th>期内平均漂移</th><th>区间收益</th>
+<th>配置效应</th><th>选择效应</th><th>交互效应</th><th>合计</th></tr>{grows}</table>
+<div class="meta" style="margin-top:6px">{_attrib_lab(att)} · 窗口 {att['start']} ~ {att['end']}（{att['n_days']} 交易日）
+· 各效应经 Carino 链接，合计恰等于累计超额（组合 − 基准）；再平衡佣金单列为交易成本，不摊入组。</div></div>
+
+<div class="card"><table><tr><th>持仓期</th><th>组合</th><th>基准</th><th>主动</th><th>主导效应</th></tr>{prows}</table>
+<div class="meta" style="margin-top:6px">持仓期基准偏离：按再平衡周期共 {len(ps)} 期{'，仅列最近 12 期' if len(ps) > 12 else ''}
+· 主动 = 配置 + 选择 + 交互 + 交易成本（期内链接）· 主导效应取 |合计| 最大的组。</div></div>"""
+
+
+_CIRC = "①②③④⑤⑥⑦⑧⑨⑩"
+
+
 def render_md(bt: dict) -> str:
     sm, bm = bt["strategy_metrics"], (bt["benchmark"]["metrics"] if bt["benchmark"] else None)
     L = []
@@ -819,7 +1066,11 @@ def render_md(bt: dict) -> str:
         L.append(f"| {a['name']} `{a['secid']}` | {_pct(a['total_return'])} | {_pct(a['cagr'])} "
                  f"| {_pct(a['ann_vol'])} | {_pct(a['max_dd'])} | {_num(a['corr'])} |")
     L.append("")
-    L.append("## ④ 假设与局限")
+    att = bt.get("attribution")
+    n0 = 5 if att else 4                       # 归因节在场 → 其后各节序号顺延
+    if att:
+        L.append(_render_attribution_md(att))
+    L.append(f"## {_CIRC[n0 - 1]} 假设与局限")
     L.append("- 数据：AKShare 新浪日线（**不复权价**），ETF/LOF 无复权与分红接口 → 为**价格收益**，低估含息总收益（510300、511260 等分红/付息品种受影响）。")
     _mb = bt.get("data_quality", {}).get("missing_bars")
     _mbt = _miss_txt(_mb) if _mb is not None else "N/A（next_vwap 路径 data_quality 无明细）"
@@ -831,8 +1082,8 @@ def render_md(bt: dict) -> str:
                    "已降级 avg4 并如实计数；干净标的（ETF/LOF）仍用真 VWAP。")
     L.append(f"- {_FREQ_ASSUME_MD[_freq_of(bt)]}，未计滑点与冲击成本；成本仅含{_cost_label(bt)}（ETF/LOF 免印花税）。")
     L.append("- 名义组合、无税费/申赎约束；不构成投资建议。\n")
-    if "factor_spec" in bt:                      # M6 T-C5：因子策略报告追加 ⑤-⑧ 新节
-        L.append(_render_m6_md(bt))
+    if "factor_spec" in bt:                      # M6 T-C5：因子策略报告追加新节
+        L.append(_render_m6_md(bt, n0))
     L.append("> 数据来自公开来源（AKShare 聚合新浪行情），仅供研究参考，不构成投资建议。")
     return "\n".join(L)
 
@@ -871,7 +1122,10 @@ def render_html(bt: dict, css: str) -> str:
     up_m = sum(1 for v in mret.values() if v > 0) / len(mret) if mret else 0
     best = max(mret.items(), key=lambda kv: kv[1]) if mret else None
     worst = min(mret.items(), key=lambda kv: kv[1]) if mret else None
-    sec_m6 = _render_m6_html(bt) if "factor_spec" in bt else ""   # M6 T-C5：因子策略报告新节
+    att = bt.get("attribution")
+    n0 = 6 if att else 5                           # 归因节在场 → 其后各节序号顺延
+    sec_m6 = _render_m6_html(bt, n0) if "factor_spec" in bt else ""   # M6 T-C5：因子策略报告新节
+    sec_att = _render_attribution_html(att) if att else ""
     _fb = bt.get("data_quality", {}).get("fill_basis") or {}
     _fbtxt_html = ("<br><b>成交价基准</b>：" + " · ".join(f"{k} {v} 笔" for k, v in sorted(_fb.items()))
                    + "（VWAP 越出当日 [low,high] → amount 与行情口径矛盾，降级 avg4 并如实计数）"
@@ -905,14 +1159,14 @@ def render_html(bt: dict, css: str) -> str:
 <div class="card"><table><tr><th>标的</th><th>区间累计</th><th>年化收益</th><th>年化波动</th><th>最大回撤</th><th>与组合相关性</th></tr>{arows}</table>
 <div class="warn"><span>◇</span><div>等权 20%×5；相关性为各标的日收益与组合日收益的相关系数，用于分散度评估（越低越分散）。</div></div></div>
 
-<h2>⑤ 假设与局限<em>Assumptions</em></h2>
+<h2>{_CIRC[n0 - 1]} 假设与局限<em>Assumptions</em></h2>
 <div class="card"><div class="warn"><span>⚠</span><div>
 <b>价格收益口径</b>：ETF/LOF 新浪行情为不复权价、无分红接口 → 低估含息总收益（510300、511260 等分红/付息品种受影响）。<br>
 <b>份额折算</b>：513100 于 2022-01-14 疑似份额折算（-80.5%），该日 pct 缺失按 0 计；缺失 K 线同样按 0 收益计（{_miss_txt(bt['data_quality']['missing_bars']) if 'missing_bars' in bt.get('data_quality', {}) else 'N/A（next_vwap 路径 data_quality 无明细）'}）。<br>
 <b>成交假设</b>：{_FREQ_ASSUME_HTML[_freq_of(bt)]}，未计滑点/冲击成本；成本仅含{_cost_label(bt)}（ETF/LOF 免印花税）。{_fbtxt_html}<br>
 <b>其他</b>：名义组合，无申赎/税费约束；回测为历史数据分析，不代表未来表现。</div></div></div>
 
-{sec_m6}<div class="disc"><b>合规与复现</b>：数据来自公开来源（AKShare 聚合新浪行情），仅供研究参考，不构成投资建议。
+{sec_att}{sec_m6}<div class="disc"><b>合规与复现</b>：数据来自公开来源（AKShare 聚合新浪行情），仅供研究参考，不构成投资建议。
 口径与结果确定性可复现：<code>python3 ap backtest --portfolio {bt['portfolio']} --start {bt['start']}</code>，
 或经 MCP <code>backtest.run</code> 调用。</div>
 </body></html>"""
@@ -1021,9 +1275,9 @@ def _four_method_rows(bt: dict) -> dict | None:
     return bt.get("four_method_summary")
 
 
-def _render_m6_md(bt: dict) -> str:
-    """T-C5 三块新节（md）：⑤ 年度分布 / ⑥ 因子暴露 / ⑦ 成本双列与换手（+⑧ 四法并列）。"""
-    L = ["", "## ⑤ 年度收益分布（含成本 / 不含成本）",
+def _render_m6_md(bt: dict, n0: int = 4) -> str:
+    """T-C5 三块新节（md）：年度分布 / 因子暴露 / 成本双列与换手（+四法并列）；``n0`` = 「假设与局限」节序号。"""
+    L = ["", f"## {_CIRC[n0]} 年度收益分布（含成本 / 不含成本）",
          "| 年份 | 含成本 | 不含成本 | 差额（费用拖累） |", "| --- | --- | --- | --- |"]
     yd = _yearly_dist(bt)
     for r in yd["rows"]:
@@ -1035,7 +1289,7 @@ def _render_m6_md(bt: dict) -> str:
     L.append(f"\n含成本年度收益分位：P10 {_pct(q['P10'])} · P25 {_pct(q['P25'])} · "
              f"P50 {_pct(q['P50'])} · P75 {_pct(q['P75'])} · P90 {_pct(q['P90'])}\n")
 
-    L.append("## ⑥ 因子暴露（各期持仓 rank 均值）")
+    L.append(f"## {_CIRC[n0 + 1]} 因子暴露（各期持仓 rank 均值）")
     exc = _exposure_check(bt)
     if exc is None:
         L.append(_MISSING_EXP + "\n")
@@ -1052,7 +1306,7 @@ def _render_m6_md(bt: dict) -> str:
                      f"方向一致性 {'✓' if c['consistent'] else '✗（协议违规，须核查）'}")
         L.append("")
 
-    L.append("## ⑦ 成本双列与换手（§11 #5：不含成本对照列）")
+    L.append(f"## {_CIRC[n0 + 2]} 成本双列与换手（§11 #5：不含成本对照列）")
     cd = _cost_dual(bt)
     lab = {"cagr": "年化收益", "sharpe": "夏普(rf=0)", "max_dd": "最大回撤", "calmar": "卡玛比率"}
     L.append("| 指标 | 不含成本（gross） | 含成本（net） |")
@@ -1074,7 +1328,7 @@ def _render_m6_md(bt: dict) -> str:
 
     fm = _four_method_rows(bt)
     if fm:
-        L.append("## ⑧ 四法并列汇总（T-C2：equal / ic_12m / ic_ir / lasso）")
+        L.append(f"## {_CIRC[n0 + 3]} 四法并列汇总（T-C2：equal / ic_12m / ic_ir / lasso）")
         L.append("| 方法 | 累计收益 | 夏普 | 最大回撤 | 卡玛 | 降级日 | 冻结日 |")
         L.append("| --- | --- | --- | --- | --- | --- | --- |")
         for m, v in fm.items():
@@ -1085,8 +1339,8 @@ def _render_m6_md(bt: dict) -> str:
     return "\n".join(L)
 
 
-def _render_m6_html(bt: dict) -> str:
-    """T-C5 三块新节（html，与 md 同构）。"""
+def _render_m6_html(bt: dict, n0: int = 5) -> str:
+    """T-C5 三块新节（html，与 md 同构）；``n0`` = 「假设与局限」节序号。"""
     yd = _yearly_dist(bt)
     yrows = ""
     for r in yd["rows"]:
@@ -1134,21 +1388,21 @@ def _render_m6_html(bt: dict) -> str:
             f'<td class="mono">{_num(v["calmar"])}</td><td>{v.get("n_degraded_days", "—")}</td>'
             f'<td>{v.get("n_frozen_days", "—")}</td></tr>'
             for m, v in fm.items())
-        fsec = (f'<h2>⑨ 四法并列汇总<em>Method Panel</em></h2><div class="card">'
+        fsec = (f'<h2>{_CIRC[n0 + 3]} 四法并列汇总<em>Method Panel</em></h2><div class="card">'
                 f'<table><tr><th>方法</th><th>累计收益</th><th>夏普</th><th>最大回撤</th>'
                 f'<th>卡玛</th><th>降级日</th><th>冻结日</th></tr>{frows}</table></div>')
     else:
         fsec = ""
 
-    return f"""<h2>⑥ 年度收益分布<em>Yearly Distribution</em></h2>
+    return f"""<h2>{_CIRC[n0]} 年度收益分布<em>Yearly Distribution</em></h2>
 <div class="card"><table><tr><th>年份</th><th>含成本</th><th>不含成本</th><th>差额（费用拖累）</th></tr>{yrows}</table>
 <div class="meta" style="margin-top:6px">{qline}</div></div>
 
-<h2>⑦ 因子暴露<em>Factor Exposure</em></h2>
+<h2>{_CIRC[n0 + 1]} 因子暴露<em>Factor Exposure</em></h2>
 <div class="card"><table><tr><th>期</th>{''.join(f'<th>{f}</th>' for f in (list(exc['check']) if exc else []))}</tr>{erows}</table>
 <div class="meta" style="margin-top:6px">{enote}</div></div>
 
-<h2>⑧ 成本双列与换手<em>Cost Dual & Turnover</em></h2>
+<h2>{_CIRC[n0 + 2]} 成本双列与换手<em>Cost Dual & Turnover</em></h2>
 <div class="card"><table><tr><th>指标</th><th>不含成本（gross）</th><th>含成本（net）</th></tr>{crows}</table>
 <div class="meta" style="margin-top:6px">换手：{tnote} · 双列对照为 §11 #5 硬纪律（无不含成本列 = 验收不通过）</div></div>
 {fsec}"""

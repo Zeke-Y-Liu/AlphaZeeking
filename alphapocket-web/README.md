@@ -80,7 +80,7 @@ open http://localhost:8080          # 登录账号 z / Alpha618
 5. 新建组合：`/portfolios/new` 三步向导（基本信息 → 标的与权重 → 确认）→ 提交。
 6. 数据页 `/data`：触发同步（bootstrap / incremental），观察 job 进度与六项验证全绿。
 7. 组合详情 `/portfolios/{pid}`：点「评估」→ 体检卡五指标 + 引擎A 因子表 + 引擎B 信号卡 + 下一交易日指引。
-8. 回测 `/portfolios/{pid}/backtest`：设置区间/再平衡/基准 → 净值双线 + 八指标对比 + 月度收益 + 标的贡献。
+8. 回测 `/portfolios/{pid}/backtest`：设置区间/再平衡/基准 → 净值双线 + 八指标对比 + Brinson 收益归因（按市场分组 + 持仓期基准偏离）+ 月度收益 + 标的贡献。
 9. 调仓 `/portfolios/{pid}/rebalance`：生成 plan → 生成执行单（整手/费用/回款/期末现金）。
 10. 执行单：勾选纪律声明 → 确认 → 登记成交（价格>0、100 整数倍校验）→ 审计时间线。
 最后本地回归：

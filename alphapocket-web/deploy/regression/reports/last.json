@@ -3,60 +3,29 @@
   "with_live": false,
   "domains": [],
   "changes": [
-    "alphapocket-web/bff/src/auth/auth.guard.ts",
-    "alphapocket-web/bff/test/auth.spec.ts",
-    "alphapocket-web/bff/test/token.ts",
-    "alphapocket-web/core/app/api/v1/analysis.py",
-    "alphapocket-web/core/app/api/v1/auth.py",
-    "alphapocket-web/core/app/api/v1/backtest.py",
-    "alphapocket-web/core/app/api/v1/plans.py",
-    "alphapocket-web/core/app/api/v1/portfolios.py",
-    "alphapocket-web/core/app/core/errors.py",
-    "alphapocket-web/core/app/core/security.py",
-    "alphapocket-web/core/app/models/user.py",
-    "alphapocket-web/core/app/seed.py",
-    "alphapocket-web/core/app/services/exec_svc.py",
-    "alphapocket-web/core/app/services/jobs.py",
-    "alphapocket-web/core/app/services/portfolios.py",
-    "alphapocket-web/core/app/services/review.py",
-    "alphapocket-web/core/app/services/scheduler.py",
-    "alphapocket-web/core/app/services/verification.py",
-    "alphapocket-web/core/app/services/workspace.py",
-    "alphapocket-web/core/tests/snapshots/openapi.json",
-    "alphapocket-web/core/tests/test_auth.py",
-    "alphapocket-web/core/tests/test_jobs.py",
-    "alphapocket-web/core/tests/test_review.py",
-    "alphapocket-web/deploy/regression/reports/last.json",
+    "alphapocket-web/README.md",
     "alphapocket-web/docs/API.md",
     "alphapocket-web/docs/MANUAL-TEST-CHECKLIST.md",
-    "alphapocket-web/docs/RUNBOOK.md",
-    "alphapocket-web/e2e/fixtures/api-mock.ts",
-    "alphapocket-web/e2e/specs/helpers.ts",
-    "alphapocket-web/web/src/api/__tests__/authInterceptor.spec.ts",
-    "alphapocket-web/web/src/api/index.ts",
     "alphapocket-web/web/src/api/types.ts",
-    "alphapocket-web/web/src/router/__tests__/guard.spec.ts",
-    "alphapocket-web/web/src/stores/__tests__/auth.spec.ts",
-    "alphapocket-web/web/src/views/DataView.vue",
-    "alphapocket-web/web/src/views/PortfolioDetailView.vue",
-    "alphapocket-web/web/src/views/RebalanceView.vue",
-    "alphapocket-web/web/src/views/__tests__/LoginView.spec.ts",
-    "alphapocket-web/core/migrations/versions/0005_drop_user_role.py"
+    "alphapocket-web/web/src/views/BacktestView.vue",
+    "alphapocket-web/web/src/views/__tests__/BacktestView.spec.ts",
+    "alphapocket/applib/backtest.py",
+    "alphapocket-web/core/tests/test_backtest_attribution.py"
   ],
   "changes_source": "git status（工作区 + 暂存区，含未跟踪）",
   "notes": [
-    "增量模式：冒烟 4 项 + 影响命中 7 项",
-    "WARN 未映射变更（兜底仅冒烟覆盖）: alphapocket-web/docs/API.md, alphapocket-web/docs/MANUAL-TEST-CHECKLIST.md, alphapocket-web/docs/RUNBOOK.md, alphapocket-web/e2e/fixtures/api-mock.ts, alphapocket-web/e2e/specs/helpers.ts"
+    "增量模式：冒烟 4 项 + 影响命中 5 项",
+    "WARN 未映射变更（兜底仅冒烟覆盖）: alphapocket-web/README.md, alphapocket-web/docs/API.md, alphapocket-web/docs/MANUAL-TEST-CHECKLIST.md, alphapocket/applib/backtest.py"
   ],
-  "started_at": "2026-11-29T16:34:00+0800",
-  "duration_s": 190.7,
+  "started_at": "2026-11-29T17:00:26+0800",
+  "duration_s": 126.0,
   "items": [
     {
       "name": "core.smoke",
       "domain": "core",
       "kind": "pytest",
       "status": "pass",
-      "duration_s": 2.7,
+      "duration_s": 2.1,
       "detail": "",
       "cmd": [
         "/workspace/alphapocket-web/core/.venv/bin/python",
@@ -90,7 +59,7 @@
       "domain": "data",
       "kind": "pytest",
       "status": "pass",
-      "duration_s": 0.8,
+      "duration_s": 0.5,
       "detail": "",
       "cmd": [
         "/workspace/alphapocket-web/core/.venv/bin/python",
@@ -107,7 +76,7 @@
       "domain": "factor",
       "kind": "factor-audit",
       "status": "pass",
-      "duration_s": 0.4,
+      "duration_s": 0.3,
       "detail": "",
       "cmd": [
         "/workspace/alphapocket-web/core/.venv/bin/python",
@@ -118,70 +87,11 @@
       ]
     },
     {
-      "name": "web.e2e",
-      "domain": "interaction-e2e",
-      "kind": "e2e",
-      "status": "pass",
-      "duration_s": 11.1,
-      "detail": "",
-      "cmd": [
-        "pnpm",
-        "exec",
-        "playwright",
-        "test"
-      ]
-    },
-    {
-      "name": "core.all",
-      "domain": "core",
-      "kind": "pytest",
-      "status": "pass",
-      "duration_s": 74.8,
-      "detail": "",
-      "cmd": [
-        "/workspace/alphapocket-web/core/.venv/bin/python",
-        "-m",
-        "pytest",
-        "-q",
-        "tests/"
-      ]
-    },
-    {
-      "name": "api.semantics",
-      "domain": "interaction-api",
-      "kind": "pytest",
-      "status": "pass",
-      "duration_s": 54.4,
-      "detail": "",
-      "cmd": [
-        "/workspace/alphapocket-web/core/.venv/bin/python",
-        "-m",
-        "pytest",
-        "-q",
-        "tests/test_errors.py",
-        "tests/test_sync.py",
-        "tests/test_gate.py",
-        "tests/test_analysis_api.py::test_create_profile_unregistered_secid_no_sync"
-      ]
-    },
-    {
-      "name": "data.r1",
-      "domain": "data",
-      "kind": "script",
-      "status": "fail",
-      "duration_s": 3.3,
-      "detail": "  [PASS] _golden_test: pass(324 项对账) |   [FAIL] _cross_source: FAIL(NVDA.US@2026-11-27 新浪150.645 vs 腾讯150.49) |   [PASS] _calendar_check: pass(末根={A:2026-11-27, HK:2026-11-27, US:2026-11-27}·日历11732日·A:8797日+HK:1452日+US:1483日·无行情豁免21日(停牌/份额折算)) |   [FAIL] _adjust_check: FAIL(NVDA.US 末日(2026-11-27) qfq 150.49 ≠ raw 150.645（复权因子≠1）) |   [PASS] _provenance_check: pass(18 数据集) | {\"ws\": \"/workspace/alp",
-      "cmd": [
-        "/workspace/alphapocket-web/core/.venv/bin/python",
-        "/workspace/alphapocket-web/deploy/regression/checks/data_r1.py"
-      ]
-    },
-    {
       "name": "web.vitest",
       "domain": "interaction-web",
       "kind": "vitest",
       "status": "pass",
-      "duration_s": 25.3,
+      "duration_s": 23.2,
       "detail": "",
       "cmd": [
         "pnpm",
@@ -195,7 +105,7 @@
       "domain": "interaction-web",
       "kind": "typecheck",
       "status": "pass",
-      "duration_s": 6.3,
+      "duration_s": 6.2,
       "detail": "",
       "cmd": [
         "/workspace/alphapocket-web/core/.venv/bin/python",
@@ -207,7 +117,7 @@
       "domain": "interaction-web",
       "kind": "build",
       "status": "pass",
-      "duration_s": 8.7,
+      "duration_s": 8.3,
       "detail": "",
       "cmd": [
         "pnpm",
@@ -215,11 +125,40 @@
         "vite",
         "build"
       ]
+    },
+    {
+      "name": "web.e2e",
+      "domain": "interaction-e2e",
+      "kind": "e2e",
+      "status": "pass",
+      "duration_s": 12.2,
+      "detail": "",
+      "cmd": [
+        "pnpm",
+        "exec",
+        "playwright",
+        "test"
+      ]
+    },
+    {
+      "name": "core.all",
+      "domain": "core",
+      "kind": "pytest",
+      "status": "pass",
+      "duration_s": 70.2,
+      "detail": "",
+      "cmd": [
+        "/workspace/alphapocket-web/core/.venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "tests/"
+      ]
     }
   ],
   "summary": {
-    "pass": 10,
-    "fail": 1,
+    "pass": 9,
+    "fail": 0,
     "skip": 0,
     "timeout": 0
   }
