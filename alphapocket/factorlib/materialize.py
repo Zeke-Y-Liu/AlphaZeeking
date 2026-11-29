@@ -68,7 +68,7 @@ def definition_fingerprint(meta) -> str:
     与 lineage_id 的区别：剥离输入数据指纹——新财报入库只动数据面（lineage 变、
     定义指纹不变 = 合法漂移）；改定义文本不升版则定义指纹变 = 冻结守卫违例。
     """
-    definition = meta.sql or meta.udf or meta.expr or ""
+    definition = meta.sql or ""
     payload = json.dumps([meta.id, meta.version, meta.engine, definition.strip()],
                          ensure_ascii=False)
     return hashlib.sha256(payload.encode()).hexdigest()
@@ -88,7 +88,7 @@ def lineage_id(meta, db_path: Path | None = None, con=None) -> str:
     finally:
         if own:
             con.close()
-    definition = meta.sql or meta.udf or meta.expr or ""
+    definition = meta.sql or ""
     payload = json.dumps([meta.id, meta.version, meta.engine, definition.strip(), fp],
                          ensure_ascii=False)
     return hashlib.sha256(payload.encode()).hexdigest()

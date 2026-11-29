@@ -242,8 +242,11 @@ def test_load_registry_regression_package_defs(tmp_path):
             "gro_rev_cagr_3y": "H-0018", "gro_stability": "H-0019",
             "mom_12_1": "H-0020", "mom_6_1": "H-0021", "mom_industry_adj": "H-0022",
             "low_vol_252d": "H-0023", "low_beta": "H-0024", "div_payout_streak": "H-0025"}
+    # P2 收敛：5 份原 qlib_expr / python_udf 定义改写为等价 SQL，按 T-L3 升 PATCH 1.0.1
+    _bumped = {"mom_12_1", "mom_6_1", "mom_20d_fl", "sig_mom20_rank_fl", "eps_revise_fl"}
     for m in metas:
-        assert m.status == "draft" and m.version == "1.0.0"
+        assert m.status == "draft" and m.version == ("1.0.1" if m.id in _bumped else "1.0.0")
+        assert m.engine == "sql"                                 # 单引擎收敛
         assert m.hypothesis_id == _hid.get(m.id)
         assert validate(m) == []
 

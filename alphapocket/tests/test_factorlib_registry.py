@@ -114,8 +114,9 @@ def test_validate_rejects_bad_id_and_inputs():
 
 def test_validate_engine_body_required():
     assert any("sql" in e for e in validate(_valid_meta(engine="sql", sql="")))
-    assert any("udf" in e for e in validate(_valid_meta(engine="python_udf")))
-    assert any("expr" in e for e in validate(_valid_meta(engine="qlib_expr")))
+    # P2 收敛：python_udf / qlib_expr 已下线 → 按「engine 非法」拒绝（不再有各自的声明体校验）
+    for gone in ("python_udf", "qlib_expr"):
+        assert any("engine" in e for e in validate(_valid_meta(engine=gone)))
 
 
 def test_validate_signal_horizon_window():
@@ -182,11 +183,11 @@ def metas_of():
                    inputs=["fl_daily_bar", "fl_dws_financial_ttm"], lookback_days=0,
                    pit=True, version="1", status="draft", description="d", sql="s"),
         FactorMeta(id="mom_20d_fl", name="x", category="F1_technical", factor_type="alpha",
-                   engine="qlib_expr", direction="high", universe=["CN"],
+                   engine="sql", direction="high", universe=["CN"],
                    inputs=["fl_daily_bar"], lookback_days=20,
-                   pit=True, version="1", status="draft", description="d", expr="e"),
+                   pit=True, version="1", status="draft", description="d", sql="s"),
         FactorMeta(id="eps_revise_fl", name="x", category="F2_fundamental", factor_type="alpha",
-                   engine="python_udf", direction="high", universe=["CN"],
-                   inputs=["fl_fin_report"], lookback_days=0,
-                   pit=True, version="1", status="draft", description="d", udf="u"),
+                   engine="sql", direction="high", universe=["CN"],
+                   inputs=["fl_daily_bar", "fl_fin_report"], lookback_days=0,
+                   pit=True, version="1", status="draft", description="d", sql="s"),
     ]

@@ -1,4 +1,8 @@
-"""M1 三引擎测试：SQL（PIT 模板）、qlib_expr（解析/翻译/窗口历史）、python_udf（纯函数守卫）。
+"""因子引擎测试：单 SQL 引擎（PIT 模板 + 窗口量价 + PIT 自连接）与路由拒绝。
+
+P2 收敛：qlib_expr / python_udf 两套后端已下线，其示例定义改写为等价 SQL；
+原三引擎的黄金断言（动量首值 / 窗口历史 / 截面排名 / EPS 同比修正）原样保留，
+用于证明 SQL 改写与旧后端数值口径一致。
 
 运行：``cd alphapocket && python -m pytest tests/test_factorlib_engines.py -q``
 """
@@ -8,9 +12,7 @@ from datetime import date
 
 import pytest
 
-from factorlib.engine import EngineError, get_engine
-from factorlib.engine.python_udf import PurityViolation, check_purity
-from factorlib.engine.qlib_expr import _Parser, _render
+from factorlib.engine import EngineError, SqlEngine, get_engine
 from factorlib.registry import load_factor
 
 
@@ -19,6 +21,10 @@ def _rows_by_dt(rows):
     for r in rows:
         out.setdefault(str(r["dt"]), {})[r["secid"]] = r
     return out
+
+
+def _repo_of(db):
+    return db.parent / "repo"
 
 
 # ── SQL 引擎：val_pe_ttm（PIT 模板）─────────────────────
@@ -34,10 +40,6 @@ def test_sql_engine_golden_spot(fl_db, golden):
         assert str(r["used_period"]) == case["used_period"]
         assert str(r["used_announce"]) == case["used_announce"]
         assert r["used_announce"] <= r["dt"]               # PIT 红线：公告日不晚于取值日
-
-
-def _repo_of(db):
-    return db.parent / "repo"
 
 
 def test_sql_engine_loss_making_absent(fl_db):
@@ -60,36 +62,8 @@ def test_sql_engine_requires_output_columns(fl_db):
         get_engine(bad).run(db, date(2021, 4, 29), date(2021, 4, 29))
 
 
-# ── qlib_expr 引擎 ────────────────────────────────────
-def test_qlib_parser_and_render():
-    node = _Parser("$close/Ref($close,20)-1").parse()
-    sql = _render(node)
-    assert "lag(close, 20) OVER (PARTITION BY secid ORDER BY dt)" in sql
-
-
-def test_qlib_parser_rejects_bad_input():
-    for bad in ("$close/", "$oops", "Mean($close,2)+", "($close", "Ref($close,20"):
-        with pytest.raises(EngineError):
-            _Parser(bad).parse()
-
-
-def test_qlib_render_rejects_bad_semantics():
-    for bad in ("Foo($close,1)", "Mean(Ref($close,1),2)", "Mean($close,0)", "Corr($close,$volume)"):
-        with pytest.raises(EngineError):
-            _render(_Parser(bad).parse())
-
-
-def test_qlib_rejects_window_nesting():
-    with pytest.raises(EngineError, match="窗口嵌套"):
-        _render(_Parser("Mean(Ref($close,1),2)").parse())
-
-
-def test_qlib_unknown_function():
-    with pytest.raises(EngineError, match="未知函数"):
-        _render(_Parser("Corr($close,$volume)").parse())
-
-
-def test_qlib_mom_first_value_and_value(fl_db):
+# ── SQL 窗口量价因子（原 qlib_expr 示例改写）──────────────
+def test_sql_mom_first_value_and_value(fl_db):
     """Ref 20：前 20 个交易日无值；首值日 2021-02-01。
     CP1（01-29）已跳档 → 02-01 的 Ref 落在 01-04（上一平台）：值 = (9.5+i)/(9+i) - 1。"""
     db, _ = fl_db
@@ -114,8 +88,8 @@ def test_qlib_mom_first_value_and_value(fl_db):
     assert len(flat) == 10 and all(v == pytest.approx(0.0, abs=1e-12) for v in flat)
 
 
-def test_qlib_window_sees_pre_start_history(fl_db):
-    """历史截断修复：区间仅 5 日（2021-02-01..05），Ref(20) 仍取到 1 月 K 线 → 无 NULL 截断。"""
+def test_sql_window_sees_pre_start_history(fl_db):
+    """历史截断修复：区间仅 5 日（2021-02-01..05），lag(20) 仍取到 1 月 K 线 → 无 NULL 截断。"""
     db, _ = fl_db
     meta = load_factor(_repo_of(db), "mom_20d_fl")
     rows = get_engine(meta).run(db, date(2021, 2, 1), date(2021, 2, 5))
@@ -125,38 +99,55 @@ def test_qlib_window_sees_pre_start_history(fl_db):
         assert r["value"] == pytest.approx((9.5 + i) / (9 + i) - 1)
 
 
-def test_qlib_signal_rank_range(fl_db):
+def _mom_reference(db, near, far):
+    """独立 Python 算术：P(t−near)/P(t−far) − 1（合成库仅 128 个交易日/股，252 窗口在库内无值）。"""
+    import duckdb
+
+    con = duckdb.connect(str(db), read_only=True)
+    try:
+        bars = con.execute("SELECT secid, dt, close FROM fl_daily_bar ORDER BY secid, dt").fetchall()
+    finally:
+        con.close()
+    hist: dict = {}
+    expect = {}
+    for secid, dt, close in bars:
+        hist.setdefault(secid, []).append((str(dt), close))
+        seq = hist[secid]
+        if len(seq) > far:                                 # lag(close, n) 需要 n+1 根 K 线
+            expect[(seq[-1][0], secid)] = seq[-(near + 1)][1] / seq[-(far + 1)][1] - 1
+    return expect
+
+
+@pytest.mark.parametrize("fid,near,far", [("mom_6_1", 21, 126), ("mom_12_1", 21, 252)])
+def test_sql_mom_jt_matches_reference(fl_db, fid, near, far):
+    """JT 动量（原 qlib_expr）改写为 lag 窗口：与独立 Python 算术逐行对拍，PIT 元数据豁免为空。"""
+    db, _ = fl_db
+    expect = _mom_reference(db, near, far)
+    meta = load_factor(_repo_of(db), fid)
+    rows = [r for r in get_engine(meta).run(db, date(2021, 1, 4), date(2021, 6, 30))
+            if r["value"] is not None]
+    assert len(rows) == len(expect)
+    if fid == "mom_6_1":
+        assert rows                                        # 128 日库内 126 窗口有值（非空验证）
+    for r in rows:
+        assert r["value"] == pytest.approx(expect[(str(r["dt"]), r["secid"])])
+        assert r["used_period"] is None and r["used_announce"] is None   # 量价因子 PIT 豁免
+
+
+def test_sql_signal_rank_range(fl_db):
     db, _ = fl_db
     meta = load_factor(_repo_of(db), "sig_mom20_rank_fl")
     rows = get_engine(meta).run(db, date(2021, 2, 1), date(2021, 6, 30))
     assert rows and all(0.0 <= r["value"] <= 1.0 for r in rows)
+    # 截面语义：首日（02-01）平台内各股动量两两不同 → 截面极值为 0.0 / 1.0
+    first = {r["secid"]: r["value"] for r in rows if str(r["dt"]) == "2021-02-01"}
+    assert len(first) == 10
+    assert min(first.values()) == pytest.approx(0.0) and max(first.values()) == pytest.approx(1.0)
 
 
-# ── python_udf 引擎 ───────────────────────────────────
-def test_udf_purity_guard():
-    check_purity("def compute(a, b, c, d):\n    return None\n")
-    for bad in ("import socket\n", "from urllib.request import urlopen\n",
-                "import random\n", "import duckdb\n",
-                "def compute(a, b, c, d):\n    return open('x')\n",
-                "def compute(a, b, c, d):\n    return eval('1')\n",
-                "def compute(a, b, c, d):\n    return exec('1')\n",
-                "def compute(a, b, c, d):\n    return __import__('os')\n"):
-        with pytest.raises(PurityViolation):
-            check_purity(bad)
-
-
-def test_udf_engine_rejects_missing_compute():
-    from factorlib.registry import FactorMeta
-    m = FactorMeta(id="x_udf", name="x", category="F2_fundamental", factor_type="alpha",
-                   engine="python_udf", direction="high", universe=["CN"], inputs=["t"],
-                   lookback_days=0, pit=True, version="1", status="draft", description="d",
-                   udf="def other():\n    return 1\n")
-    with pytest.raises(EngineError, match="compute"):
-        get_engine(m)
-
-
-def test_udf_eps_revise_golden_spot(fl_db, golden):
-    """PIT 在 UDF 内自持：晚公告组 2021-04-30 仍用年报（修正值 0.0），早公告组已切 Q1（0.10）。"""
+# ── SQL PIT 自连接（原 python_udf 示例改写）─────────────────
+def test_sql_eps_revise_golden_spot(fl_db, golden):
+    """PIT 在 SQL 自连接内自持：晚公告组 2021-04-30 仍用年报（修正值 0.0），早公告组已切 Q1（0.10）。"""
     db, _ = fl_db
     meta = load_factor(_repo_of(db), "eps_revise_fl")
     rows = get_engine(meta).run(db, date(2021, 1, 4), date(2021, 6, 30))
@@ -173,22 +164,63 @@ def test_udf_eps_revise_golden_spot(fl_db, golden):
                for s in by_dt["2021-01-29"])
 
 
-def test_udf_pit_self_enforced(fl_db):
-    """UDF 输出的 used_announce 全部 <= dt（审计主检查在数据面成立的先决条件）。"""
+def test_sql_eps_revise_pit_self_enforced(fl_db):
+    """输出的 used_announce 全部 <= dt（审计主检查在数据面成立的先决条件）。"""
     db, _ = fl_db
     meta = load_factor(_repo_of(db), "eps_revise_fl")
     rows = get_engine(meta).run(db, date(2021, 1, 4), date(2021, 6, 30))
-    assert all(r["used_announce"] <= r["dt"] for r in rows)
+    assert rows and all(r["used_announce"] <= r["dt"] for r in rows)
+    assert all(r["used_period"] is not None for r in rows)
 
 
-# ── 引擎路由 ──────────────────────────────────────────
+def test_sql_eps_revise_matches_reference(fl_db):
+    """独立 Python 参考（原 UDF 算法）逐行对拍：值 / used_period / used_announce 全等。"""
+    import duckdb
+
+    db, _ = fl_db
+    con = duckdb.connect(str(db), read_only=True)
+    try:
+        bars = con.execute("SELECT secid, dt FROM fl_daily_bar ORDER BY secid, dt").fetchall()
+        reports = con.execute(
+            "SELECT secid, period, announce_date, eps_ytd FROM fl_fin_report "
+            "ORDER BY secid, period").fetchall()
+    finally:
+        con.close()
+    by_secid: dict = {}
+    for secid, period, ann, eps in reports:
+        by_secid.setdefault(secid, []).append((str(period)[:10], str(ann)[:10], eps))
+    expect = {}
+    for secid, dt in bars:
+        d = str(dt)[:10]
+        cur = None
+        for period, ann, eps in by_secid.get(secid, []):
+            if ann <= d and (cur is None or period > cur[0]):
+                cur = (period, ann, eps)
+        if cur is None:
+            continue
+        py = f"{int(cur[0][:4]) - 1}{cur[0][4:10]}"
+        prev = None
+        for period, ann, eps in by_secid.get(secid, []):
+            if period == py and ann <= d:
+                prev = eps
+        if prev is None or cur[2] is None or prev is None:
+            continue
+        expect[(d, secid)] = (cur[2] - prev, cur[0], cur[1])
+    meta = load_factor(_repo_of(db), "eps_revise_fl")
+    rows = get_engine(meta).run(db, date(2021, 1, 4), date(2021, 6, 30))
+    assert len(rows) == len(expect)
+    for r in rows:
+        v, period, ann = expect[(str(r["dt"]), r["secid"])]
+        assert r["value"] == pytest.approx(v)
+        assert (str(r["used_period"]), str(r["used_announce"])) == (period, ann)
+
+
+# ── 引擎路由：仅 sql，其余拒绝 ──────────────────────────
 def test_get_engine_routes_by_meta(fl_repo):
+    for fid in ("val_pe_ttm", "mom_20d_fl", "sig_mom20_rank_fl", "eps_revise_fl"):
+        assert type(get_engine(load_factor(fl_repo, fid))) is SqlEngine
     m = load_factor(fl_repo, "val_pe_ttm")
-    assert type(get_engine(m)).__name__ == "SqlEngine"
-    m = load_factor(fl_repo, "mom_20d_fl")
-    assert type(get_engine(m)).__name__ == "QlibExprEngine"
-    m = load_factor(fl_repo, "eps_revise_fl")
-    assert type(get_engine(m)).__name__ == "UdfEngine"
-    m.engine = "excel"
-    with pytest.raises(EngineError, match="未知引擎"):
-        get_engine(m)
+    for gone in ("excel", "python_udf", "qlib_expr"):       # 已下线后端按未知引擎拒绝
+        m.engine = gone
+        with pytest.raises(EngineError, match="未知引擎"):
+            get_engine(m)

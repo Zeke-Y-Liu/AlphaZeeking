@@ -1,21 +1,31 @@
-# qlib_expr 引擎示例（量价 alpha）：20 日动量
+# SQL 引擎示例（量价 alpha）：20 日动量（原 qlib_expr 示例，P2 收敛改写为等价 lag 窗口）
 id: mom_20d_fl
 name: 20日动量
 category: F1_technical
 factor_type: alpha
-engine: qlib_expr
+engine: sql
 direction: high
 universe: [CN]
 inputs: [fl_daily_bar]
 lookback_days: 20
 pit: true
-version: 1.0.0
+version: 1.0.1
 status: draft
 description: |
   close / close(20 个交易日前) - 1。窗口基于全量历史计算（物化区间头部不截断）。
   量价因子无财务 PIT 元数据（used_period / used_announce 为 NULL，审计仅约束财务因子）。
+
+  P2 收敛（2026-11-29）：qlib_expr 表达式改写为等价 SQL lag 窗口，数值口径不变；
+  定义文本变更按 T-L3 版本冻结纪律升 PATCH 1.0.1（历史段 1.1.0 为 M5 升版演练，不相干）。
 formula: $close/Ref($close,20)-1
 transform: []
 neutralization: []
 owner: factorlib
-expr: $close/Ref($close,20)-1
+sql: |
+  SELECT dt, secid, value, NULL AS used_period, NULL AS used_announce
+  FROM (
+      SELECT d.dt, d.secid,
+             d.close / lag(d.close, 20) OVER (PARTITION BY d.secid ORDER BY d.dt) - 1 AS value
+      FROM fl_daily_bar d
+  )
+  WHERE dt BETWEEN $start AND $end

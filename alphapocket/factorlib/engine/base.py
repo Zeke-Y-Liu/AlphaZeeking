@@ -8,7 +8,7 @@ class EngineError(Exception):
     """引擎执行/定义错误。"""
 
 
-# 行：dt, secid, value（value=None 表示该截面无值，物化层跳过）；PIT 元数据可选（sql/qlib 自带）
+# 行：dt, secid, value（value=None 表示该截面无值，物化层跳过）；PIT 元数据可选（SQL 自带）
 Row = dict
 
 

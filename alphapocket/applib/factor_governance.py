@@ -140,7 +140,7 @@ def param_grid_eval(db_path: Path, repo: Path, meta, variants: list[dict],
     """参数网格：变体物化进临时 db（主库只读），逐变体重跑检验。
 
     variants: [{label, replace?: [[old,new],...], transform?: [...]}]
-      replace 逐对替换 meta.expr/sql/udf 文本（未命中即报错——防静默空网格）；
+      replace 逐对替换 meta.sql 文本（未命中即报错——防静默空网格）；
       transform 直接覆盖变换链（如 winsorize 分位 / rank 开关）。
     """
     from applib.factor_eval_fl import run_factor_eval
@@ -155,10 +155,8 @@ def param_grid_eval(db_path: Path, repo: Path, meta, variants: list[dict],
         shutil.copy(db_path, tmp_db)
         for i, v in enumerate(variants):
             label = v.get("label") or f"variant_{i}"
-            expr = meta.expr and _apply_repl(meta.expr, v.get("replace", []), label)
             sql = meta.sql and _apply_repl(meta.sql, v.get("replace", []), label)
-            udf = meta.udf and _apply_repl(meta.udf, v.get("replace", []), label)
-            vm = replace(meta, id=f"{meta.id}__grid{i}", expr=expr, sql=sql, udf=udf,
+            vm = replace(meta, id=f"{meta.id}__grid{i}", sql=sql,
                          transform=v.get("transform", meta.transform),
                          status="active", version=f"{meta.version}+grid")
             from factorlib.materialize import materialize

@@ -1,21 +1,38 @@
-# qlib_expr 信号因子示例：覆盖 signal 校验路径（horizon_days ∈ [10,30]）
+# 信号因子示例（SQL 引擎；原 qlib_expr，P2 收敛改写为等价两级查询）：覆盖 signal 校验路径（horizon_days ∈ [10,30]）
 id: sig_mom20_rank_fl
 name: 20日动量截面排名信号
 category: F1_technical
 factor_type: signal
-engine: qlib_expr
+engine: sql
 direction: high
 universe: [CN]
 inputs: [fl_daily_bar]
 lookback_days: 20
 pit: true
 horizon_days: 20
-version: 1.0.0
+version: 1.0.1
 status: draft
 description: |
   20 日动量的截面百分位（0~1，并列取平均秩），作为持有 20 个交易日的调仓信号。
+
+  P2 收敛（2026-11-29）：qlib_expr Rank(...) 表达式改写为等价 SQL（内层 lag 算动量、
+  外层截面 percent_rank；DuckDB 不允许窗口嵌套故分两级），数值口径不变；
+  定义文本变更按 T-L3 版本冻结纪律升 PATCH 1.0.1。
 formula: Rank($close/Ref($close,20))
 transform: []
 neutralization: []
 owner: factorlib
-expr: Rank($close/Ref($close,20))
+sql: |
+  -- 窗口须基于全量历史计算：dt 区间过滤在最外层；首 20 日动量为 NULL 的截面不参与排名
+  SELECT dt, secid, value, NULL AS used_period, NULL AS used_announce
+  FROM (
+      SELECT dt, secid,
+             percent_rank() OVER (PARTITION BY dt ORDER BY w0) :: DOUBLE AS value
+      FROM (
+          SELECT d.dt, d.secid,
+                 d.close / lag(d.close, 20) OVER (PARTITION BY d.secid ORDER BY d.dt) AS w0
+          FROM fl_daily_bar d
+      )
+      WHERE w0 IS NOT NULL
+  )
+  WHERE dt BETWEEN $start AND $end

@@ -1,15 +1,15 @@
-# 12-1 月动量（Jegadeesh-Titman）：qlib_expr 引擎，剔除最近 1 月防短期反转
+# 12-1 月动量（Jegadeesh-Titman）：SQL 引擎（原 qlib_expr，P2 收敛改写为等价 lag 窗口）
 id: mom_12_1
 name: 12-1月动量
 category: F1_technical
 factor_type: alpha
-engine: qlib_expr
+engine: sql
 direction: high
 universe: [CN]
 inputs: [fl_daily_bar]
 lookback_days: 252
 pit: true
-version: 1.0.0
+version: 1.0.1
 status: draft
 description: |
   12-1 月动量 = P(t−21) / P(t−252) − 1（近端/远端；剔除最近 1 个月防短期反转）。
@@ -22,9 +22,20 @@ description: |
   direction 由 hypothesis 声明 + M3 directed IC 实证（A 股中期动量有效性存争议，
   结论反向也如实落档，不预设胜利）。窗口不足（2017-01 拉取 → 2018-02 起有值）→ None。
   量价因子豁免财务 PIT（used_period/used_announce = NULL，沿 M2 既有豁免纪律）。
+
+  P2 收敛（2026-11-29）：qlib_expr 表达式改写为等价 SQL lag 窗口，数值口径不变；
+  定义文本变更按 T-L3 版本冻结纪律升 PATCH 1.0.1（存量 1.0.0 物化行冻结不动）。
 formula: Ref($close,21)/Ref($close,252)-1
 transform: []
 neutralization: []
 owner: factorlib
 hypothesis_id: H-0020
-expr: Ref($close,21)/Ref($close,252)-1
+sql: |
+  SELECT dt, secid, value, NULL AS used_period, NULL AS used_announce
+  FROM (
+      SELECT d.dt, d.secid,
+             lag(d.close, 21) OVER (PARTITION BY d.secid ORDER BY d.dt)
+             / lag(d.close, 252) OVER (PARTITION BY d.secid ORDER BY d.dt) - 1 AS value
+      FROM fl_daily_bar d
+  )
+  WHERE dt BETWEEN $start AND $end

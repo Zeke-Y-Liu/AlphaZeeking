@@ -23,8 +23,8 @@ from pathlib import Path
 
 import yaml
 
-# 合法引擎（架构文档 §16：三种表达方式）
-ENGINES = ("sql", "qlib_expr", "python_udf")
+# 合法引擎（架构文档 §16；P2 收敛：仅 SQL——python_udf / qlib_expr 已下线）
+ENGINES = ("sql",)
 # 合法因子分层（§14 F1–F5）
 CATEGORIES = ("F1_technical", "F2_fundamental", "F3_flow", "F4_event", "F5_personal")
 # 合法状态与单向迁移（§21 / 计划 M1.1）
@@ -61,7 +61,7 @@ class FactorMeta:
     name: str
     category: str
     factor_type: str          # alpha | signal
-    engine: str               # sql | qlib_expr | python_udf
+    engine: str               # sql（唯一引擎）
     direction: str            # high | low | both
     universe: list
     inputs: list              # 依赖数据表名（依赖解析用）
@@ -76,9 +76,7 @@ class FactorMeta:
     neutralization: list = field(default_factory=list)
     transform: list = field(default_factory=list)
     owner: str = "system"
-    sql: str | None = None              # engine=sql 时的可执行 SQL（$start/$end 参数绑定）
-    udf: str | None = None              # engine=python_udf 时的函数源码
-    expr: str | None = None             # engine=qlib_expr 时的表达式
+    sql: str | None = None              # 定义可执行 SQL（$start/$end 参数绑定）
     source_path: str | None = None      # YAML 来源（调试/血缘）
     hypothesis_id: str | None = None    # 血缘：假设登记表编号（M5 门禁硬校验；YAML 可选携带）
 
@@ -112,10 +110,6 @@ def validate(meta: FactorMeta) -> list[str]:
         errs.append("pit 必须为 true（PIT 红线：中长期因子库不接受非 point-in-time 定义）")
     if meta.engine == "sql" and not (meta.sql or "").strip():
         errs.append("engine=sql 但缺少 sql 字段")
-    if meta.engine == "python_udf" and not (meta.udf or "").strip():
-        errs.append("engine=python_udf 但缺少 udf 字段")
-    if meta.engine == "qlib_expr" and not (meta.expr or "").strip():
-        errs.append("engine=qlib_expr 但缺少 expr 字段")
     if meta.factor_type == "signal":
         lo, hi = _SIGNAL_HORIZON
         if not (meta.horizon_days and lo <= meta.horizon_days <= hi):
@@ -137,7 +131,7 @@ def _meta_from_yaml(d: dict, path: Path) -> FactorMeta:
         horizon_days=d.get("horizon_days"), freq=str(d.get("freq", "1d")),
         formula=d.get("formula"), neutralization=list(d.get("neutralization", [])),
         transform=list(d.get("transform", [])), owner=str(d.get("owner", "system")),
-        sql=d.get("sql"), udf=d.get("udf"), expr=d.get("expr"),
+        sql=d.get("sql"),
         source_path=str(path), hypothesis_id=d.get("hypothesis_id"),
     )
     errs = validate(m)

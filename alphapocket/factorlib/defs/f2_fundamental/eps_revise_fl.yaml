@@ -1,45 +1,47 @@
-# python_udf 引擎示例：EPS 同比修正（PIT 在 UDF 内自持，审计层逐行复核）
+# SQL 引擎示例：EPS 同比修正（原 python_udf，P2 收敛改写为等价 PIT 自连接；逐行可审计）
 id: eps_revise_fl
 name: EPS同比修正
 category: F2_fundamental
 factor_type: alpha
-engine: python_udf
+engine: sql
 direction: high
 universe: [CN]
-inputs: [fl_fin_report]
+inputs: [fl_daily_bar, fl_fin_report]
 lookback_days: 0
 pit: true
-version: 1.0.0
+version: 1.0.1
 status: draft
 description: |
   最新可用报告（announce_date <= dt）的 eps_ytd 减去去年同期报告的 eps_ytd；
-  去年同期缺失或未公告则记缺失。演示 python_udf 引擎表达 SQL 不便描述的逻辑
-  （纯函数约束见 engine/python_udf.py 的 AST 守卫）。
+  去年同期缺失或未公告则记缺失。PIT 由 SQL 自连接自持（同报告期多次公告取最新
+  announce_date），审计层逐行复核。
+
+  P2 收敛（2026-11-29）：python_udf 纯函数改写为等价 SQL（QUALIFY 取截面最新报告期），
+  数值口径不变；定义文本变更按 T-L3 版本冻结纪律升 PATCH 1.0.1。
 transform: []
 neutralization: []
 owner: factorlib
-udf: |
-  def compute(secid, bars, reports, as_of):
-      """EPS 同比修正：{dt: (value, used_period, used_announce)} | None"""
-      if not reports:
-          return None
-      out = {}
-      for b in bars:
-          dt = str(b["dt"])[:10]
-          cur = None
-          for r in reports:                     # 已公告报告中报告期最新者
-              if str(r["announce_date"])[:10] <= dt:
-                  if cur is None or str(r["period"])[:10] > str(cur["period"])[:10]:
-                      cur = r
-          if cur is None:
-              continue
-          py = str(int(str(cur["period"])[:4]) - 1) + str(cur["period"])[4:10]
-          prev = None
-          for r in reports:
-              if str(r["period"])[:10] == py and str(r["announce_date"])[:10] <= dt:
-                  prev = r
-          if prev is None or cur["eps_ytd"] is None or prev["eps_ytd"] is None:
-              continue
-          out[dt] = (cur["eps_ytd"] - prev["eps_ytd"], str(cur["period"])[:10],
-                     str(cur["announce_date"])[:10])
-      return out or None
+sql: |
+  -- cur：dt 截面上「已公告（announce_date <= dt）且报告期最新」的报告；同报告期多次公告
+  -- （更正）取最新 announce_date。prev：去年同期（年−1 同月）报告中已公告的最新者。
+  WITH announced AS (
+      SELECT b.dt, b.secid, r.period, r.announce_date, r.eps_ytd
+      FROM fl_daily_bar b
+      JOIN fl_fin_report r
+        ON r.secid = b.secid AND r.announce_date <= b.dt
+      QUALIFY row_number() OVER (PARTITION BY b.secid, b.dt
+                                ORDER BY r.period DESC, r.announce_date DESC) = 1
+  ), paired AS (
+      SELECT a.dt, a.secid, a.period, a.announce_date, a.eps_ytd, p.eps_ytd AS eps_ytd_py
+      FROM announced a
+      JOIN fl_fin_report p
+        ON p.secid = a.secid
+       AND p.announce_date <= a.dt
+       AND year(p.period) = year(a.period) - 1 AND month(p.period) = month(a.period)
+      QUALIFY row_number() OVER (PARTITION BY a.secid, a.dt
+                                ORDER BY p.announce_date DESC) = 1
+  )
+  SELECT dt, secid, eps_ytd - eps_ytd_py AS value,
+         period AS used_period, announce_date AS used_announce
+  FROM paired
+  WHERE dt BETWEEN $start AND $end

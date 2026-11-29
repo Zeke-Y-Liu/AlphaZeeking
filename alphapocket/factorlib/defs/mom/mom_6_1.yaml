@@ -1,15 +1,15 @@
-# 6-1 月动量：qlib_expr 引擎，剔除最近 1 月防短期反转
+# 6-1 月动量：SQL 引擎（原 qlib_expr，P2 收敛改写为等价 lag 窗口），剔除最近 1 月防短期反转
 id: mom_6_1
 name: 6-1月动量
 category: F1_technical
 factor_type: alpha
-engine: qlib_expr
+engine: sql
 direction: high
 universe: [CN]
 inputs: [fl_daily_bar]
 lookback_days: 126
 pit: true
-version: 1.0.0
+version: 1.0.1
 status: draft
 description: |
   6-1 月动量 = P(t−21) / P(t−126) − 1（近端/远端；剔除最近 1 个月防短期反转）。
@@ -17,9 +17,20 @@ description: |
   与 mom_12_1 同口径修正（契约 T-F5.md 公式分子分母颠倒，按 JT 语义实现，
   见 mom_12_1.yaml description 登记）。direction 声明 + directed IC 实证，
   结论反向如实落档。窗口不足（2017-08 起有值）→ None。
+
+  P2 收敛（2026-11-29）：qlib_expr 表达式改写为等价 SQL lag 窗口，数值口径不变；
+  定义文本变更按 T-L3 版本冻结纪律升 PATCH 1.0.1。
 formula: Ref($close,21)/Ref($close,126)-1
 transform: []
 neutralization: []
 owner: factorlib
 hypothesis_id: H-0021
-expr: Ref($close,21)/Ref($close,126)-1
+sql: |
+  SELECT dt, secid, value, NULL AS used_period, NULL AS used_announce
+  FROM (
+      SELECT d.dt, d.secid,
+             lag(d.close, 21) OVER (PARTITION BY d.secid ORDER BY d.dt)
+             / lag(d.close, 126) OVER (PARTITION BY d.secid ORDER BY d.dt) - 1 AS value
+      FROM fl_daily_bar d
+  )
+  WHERE dt BETWEEN $start AND $end

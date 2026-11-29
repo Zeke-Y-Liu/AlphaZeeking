@@ -368,8 +368,8 @@ def test_defs_hypothesis_binding_and_direction():
         assert h["expected_direction"] == want, f"{fid} 假设方向与 defs 漂移"
         assert (meta["direction"] == "low") == (_EVAL_DIR[fid] == "asc")
         assert h["statement"] and h["source"]["ref"]         # 可检验命题 + 来源可追溯
-    # 引擎与输入契约：量价 4 走 fl_daily_bar（前 5 无财务依赖）；streak 依赖 fl_dividend
-    engines = {"mom_12_1": "qlib_expr", "mom_6_1": "qlib_expr",
+    # 引擎与输入契约：P2 收敛后全部 sql；量价 4 走 fl_daily_bar（前 5 无财务依赖）；streak 依赖 fl_dividend
+    engines = {"mom_12_1": "sql", "mom_6_1": "sql",
                "mom_industry_adj": "sql", "low_vol_252d": "sql",
                "low_beta": "sql", "div_payout_streak": "sql"}
     for fid in SIX:
