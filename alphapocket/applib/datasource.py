@@ -148,6 +148,17 @@ _TX_QT_URL = "https://qt.gtimg.cn/q="
 _TX_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
 _HQ_HEADERS = {"Referer": "https://finance.sina.com.cn", "User-Agent": "Mozilla/5.0"}
 
+# Q-fix「qfq / 主序列恒全量拉取」的全量起点（与 core.BOOTSTRAP_START 对齐）。bootstrap /
+# incremental 下 fetch_all 的 start 即全量起点；refresh 下 core 传入的是近 N 日窗口——但
+# daily_bars 是 full_replace，主序列只有整条重拉才能整体替换，按窗口切片只会被护栏降级为
+# 按日并集（拼接新旧基准，且每次 refresh 都触发护栏告警）。raw 不复权不漂移，仍按增量 s0。
+FULL_START = "2021-01-01"
+
+
+def _full_start(start: str) -> str:
+    """主序列 / qfq 拉取起点：不晚于全量起点（refresh 的近 N 日窗口在此被拉回全量）。"""
+    return min(str(start or "")[:10], FULL_START)
+
 
 def classify_secid(secid: str) -> str | None:
     """secid 后缀 → 市场：``.SH``/``.SZ``→A，``.HK``→HK，``.US``→US；无法识别 None。"""
@@ -1612,6 +1623,7 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
         )
     import akshare as ak
     today = dt.date.today().isoformat()
+    full_start = _full_start(start)   # 主序列 / qfq 恒全量拉取的起点（refresh 窗口 → 全量）
     repo = ctx.repo_dir
     # 增量合并（T-fix）：incremental 模式先快照既有可合并数据集，拉取完成后按
     # spec.merge_policy 分派合并（T-R10：语义真源在 datasets/merge.py）。
@@ -1757,8 +1769,9 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
     for u in a_stocks:
         s0 = _start_for(u["secid"])       # T0.3：增量时自次日；否则 = start（默认不变）
         # Q-fix（§14.2 qfq 漂移根治）：qfq 前复权基准随最新价漂移，增量窗口拼接必自相矛盾
-        # ——qfq 恒全量拉取（自当前基准重算整条序列）；raw 不复权不漂移，仍按增量窗口。
-        qfq = _retry(lambda: ak.stock_zh_a_daily(symbol=u["sina"], start_date=start.replace("-", ""),  # noqa: B023 - 当轮立即消费
+        # ——qfq 恒全量拉取（自当前基准重算整条序列，起点 full_start 而非 refresh 窗口 start）；
+        # raw 不复权不漂移，仍按增量窗口。
+        qfq = _retry(lambda: ak.stock_zh_a_daily(symbol=u["sina"], start_date=full_start.replace("-", ""),  # noqa: B023 - 当轮立即消费
                                                  end_date=today.replace("-", ""), adjust="qfq"))
         raw = _retry(lambda: ak.stock_zh_a_daily(symbol=u["sina"], start_date=s0.replace("-", ""),  # noqa: B023 - 当轮立即消费
                                                  end_date=today.replace("-", ""), adjust=""))
@@ -1825,7 +1838,7 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
         # 基金无复权接口（主序列即 raw，无 qfq 漂移）→ 与 A股 qfq 同口径按 **全量起点**
         # 切片而非增量 s0：全量序列才能走 full_replace 的整体替换；旧版 new_nonempty
         # 语义下按 s0 切片曾让数根增量窗口整体替换旧序列（ETF 序列被截断 → golden_test 越界）。
-        recs = [r for r in recs if r["dt"] and r["dt"] >= start]
+        recs = [r for r in recs if r["dt"] and r["dt"] >= full_start]
         bars_qfq[u["secid"]] = recs                                # 基金无复权接口：主序列即 raw
         tx = _retry(lambda: ak.stock_zh_a_hist_tx(symbol=u["sina"], start_date=tq8,  # noqa: B023 - 当轮立即消费
                                                   end_date=today.replace("-", "")))
@@ -1853,9 +1866,9 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
                          "volume": int(v) if v is not None else None,
                          "amount": _num(r["amount"]), "pct": pct})
             prev = c
-        # Q-fix：qfq 全量保留（新浪港股接口本身全量，起始切片改用全量起点 start 而非增量 s0
+        # Q-fix：qfq 全量保留（新浪港股接口本身全量，起始切片改用全量起点 full_start 而非增量 s0
         # ——按 s0 切片后与旧序列拼接正是 §14.2 qfq 漂移的病灶；raw 仍按 s0 增量）
-        recs = [r for r in recs if r["dt"] and r["dt"] >= start]
+        recs = [r for r in recs if r["dt"] and r["dt"] >= full_start]
         bars_qfq[u["secid"]] = recs
         bars_raw[u["secid"]] = [{"dt": _iso(r["date"]), "close": _num(r["close"])}
                                 for _, r in raw.iterrows() if _iso(r["date"]) and _iso(r["date"]) >= s0]
@@ -1882,19 +1895,19 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
     # 全窗口零背离（实测 1444 点）。故美股主序列取腾讯（同 ETF/LOF「无复权接口即
     # raw」先例，动量/波动因子不受影响，估值因子本就不适用），新浪 raw 作独立对账源；
     # 腾讯整体失败时降级新浪 raw 为主序列（此时复权对账退化为同源，透明登记）。
-    # Q-fix 补漏（P2）：主序列按**全量起点** start 拉取而非增量 s0——daily_bars 是
-    # full_replace，且 _tx_us_series 以 ≥30 根为有效门槛，按 s0 分页在增量/refresh 下
-    # 恒不足 30 根 → 每次都误判失败降级新浪，降级序列又只含增量窗口几根 K 线
-    # （NVDA.US 1483 根历史曾因此被 3 行覆盖）。
+    # Q-fix 补漏（P2）：主序列按**全量起点** full_start 拉取而非增量 s0 / refresh 窗口 start
+    # ——daily_bars 是 full_replace，且 _tx_us_series 以 ≥30 根为有效门槛：按 s0（或 refresh 的
+    # 5 日 start）分页恒不足 30 根 → 每次都误判失败降级新浪，降级序列又只含窗口内几根 K 线
+    # （NVDA.US 1483 根历史曾因此被 3 行覆盖；实测 refresh 下护栏拦截「新序列仅 3 根」）。
     for u in us_stocks:
         # 财务（东财）：补齐引擎 A 估值/质量/成长因子（美股无公开分红接口 → 红利因子不适用）
         us_reports, us_dividends = _fetch_us_financials(ak, u["code"], fx, fin_start_year)
         us_stmts = _fetch_us_statements(ak, u["code"], fin_start_year)   # P0：三表研究视图（年报）
         raw = _retry(lambda u=u: ak.stock_us_daily(symbol=u["code"], adjust=""))
         us_rows = [r for _, r in raw.iterrows()
-                   if _iso(r["date"]) and _iso(r["date"]) >= start]
+                   if _iso(r["date"]) and _iso(r["date"]) >= full_start]
         sina_raw = [{"dt": _iso(r["date"]), "close": _num(r["close"])} for r in us_rows]
-        tx_sym, tx_rows, ex_dates_us = _tx_us_series(u["code"], start)
+        tx_sym, tx_rows, ex_dates_us = _tx_us_series(u["code"], full_start)
         if tx_rows:
             bars_raw[u["secid"]] = sina_raw
             cross_tx[u["secid"]] = _tx_rows_to_bars(tx_rows[-130:])

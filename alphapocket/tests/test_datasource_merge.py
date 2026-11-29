@@ -163,3 +163,12 @@ def test_calendar_all_current_still_strict(tmp_path: Path, monkeypatch):
     msg = R._calendar_check(ctx)["calendar_check"]
     assert msg.startswith("pass(")
     assert "豁免" not in msg
+
+
+def test_full_start_pulls_refresh_window_back_to_history():
+    """P2：refresh 下 core 传近 N 日窗口 start，主序列 / qfq 须按全量起点整条重拉（full_replace
+    才能整体替换；实测 refresh NVDA.US 时新序列仅 3 根、被护栏降级为并集并触发告警）。"""
+    assert DS._full_start("2026-11-24") == "2021-01-01"      # refresh 窗口 → 全量起点
+    assert DS._full_start("2021-01-01") == "2021-01-01"      # bootstrap / incremental 不变
+    assert DS._full_start("2015-01-01") == "2015-01-01"      # 更早的自定义起点保持
+    assert DS._full_start("") == ""                          # 空起点 → 上游全量
