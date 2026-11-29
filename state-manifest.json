@@ -1,0 +1,8 @@
+{
+  "schema": "ap-checkpoint/l1@v1",
+  "state_key": "f68753c+2026-10-14",
+  "git_head": "f68753c",
+  "as_of": "2026-10-14",
+  "built_at": "2026-11-29T15:58:54Z",
+  "contains": ["ap.dump", "minio-artifacts.tar.gz"]
+}
