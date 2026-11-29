@@ -20,7 +20,7 @@ const TOKENS: AuthTokens = {
   refresh: 'ref-1',
   token_type: 'bearer',
   expires_in: 900,
-  user: { id: 1, username: 'z', role: 'user' },
+  user: { id: 1, username: 'z' },
 };
 
 beforeEach(() => {
@@ -66,7 +66,7 @@ describe('auth store', () => {
   it('restore 从 localStorage 恢复', () => {
     localStorage.setItem(ACCESS_KEY, 'acc-9');
     localStorage.setItem(REFRESH_KEY, 'ref-9');
-    localStorage.setItem(USER_KEY, JSON.stringify({ id: 2, username: 'restored', role: 'admin' }));
+    localStorage.setItem(USER_KEY, JSON.stringify({ id: 2, username: 'restored' }));
 
     const auth = useAuthStore();
     auth.restore();

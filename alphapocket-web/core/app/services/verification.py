@@ -247,11 +247,8 @@ def latest_verify_summary(db: Any) -> dict[str, Any]:
     }
 
 
-def gate_or_raise(db: Any, ws_name: str = "default") -> dict[str, Any]:
-    """验证门禁：最近 sync 非全绿则抛 ``409 VERIFY_GATE_FAILED``，全绿返回 summary。
-
-    ``ws_name`` 仅占位保留（当前实现不区分 workspace）。
-    """
+def gate_or_raise(db: Any) -> dict[str, Any]:
+    """验证门禁：最近 sync 非全绿则抛 ``409 VERIFY_GATE_FAILED``，全绿返回 summary。"""
     summary = latest_verify_summary(db)
     if summary["status"] != "pass":
         raise AppError(

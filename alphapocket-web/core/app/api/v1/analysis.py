@@ -165,7 +165,6 @@ def run_analysis(aid: str, db: DbDep, runner: RunnerDep) -> JSONResponse:
             ctx.ws_root, aid, params, ctx.job_id, ctx.report
         ),
         lock="compute",
-        ws_name="default",
     )
     return JSONResponse(
         status_code=BT_ACCEPTED,
@@ -195,14 +194,13 @@ def refresh_news(aid: str, db: DbDep, settings: SettingsDep, runner: RunnerDep) 
         portfolio_id=None,
         fn=lambda ctx: _refresh_news_job(ctx.ws_root, profile.secid),
         lock="compute",
-        ws_name="default",
     )
     return JSONResponse(status_code=BT_ACCEPTED,
                         content={"job_id": job_id, "poll": f"/api/v1/jobs/{job_id}"})
 
 
 def _sandbox_repo(settings: Settings) -> Path:
-    ws_root = WorkspaceManager(settings).ensure("default")
+    ws_root = WorkspaceManager(settings).ensure()
     return Ctx(root=ws_root).local_repo
 
 
@@ -288,7 +286,6 @@ def analysis_backtest(
             ctx.ws_root, portfolio.pid, params, ctx.job_id, ctx.report
         ),
         lock="compute",
-        ws_name="default",
     )
     return JSONResponse(
         status_code=BT_ACCEPTED,

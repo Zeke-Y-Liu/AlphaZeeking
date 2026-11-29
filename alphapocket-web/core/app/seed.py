@@ -22,7 +22,6 @@ from app.models import Portfolio, Position, Security, User
 # ── 默认用户（2026-10-31 起 z/Alpha618；旧 demo/alphapocket 已迁移）──────
 DEMO_USERNAME = "z"
 DEMO_PASSWORD = "Alpha618"
-DEMO_ROLE = "owner"
 
 _pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
 
@@ -237,8 +236,7 @@ def run_seed() -> dict[str, tuple[int, int]]:
             session,
             User,
             [{"username": DEMO_USERNAME,
-              "password_hash": _pwd_context.hash(DEMO_PASSWORD),
-              "role": DEMO_ROLE}],
+              "password_hash": _pwd_context.hash(DEMO_PASSWORD)}],
             ["username"],
             [],
         )

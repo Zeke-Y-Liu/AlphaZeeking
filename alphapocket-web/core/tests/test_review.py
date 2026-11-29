@@ -12,14 +12,17 @@
 """
 from __future__ import annotations
 
+import json
 import time
 import uuid
 from collections.abc import Iterator
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from applib.ctx import Ctx
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select, text
 
@@ -382,8 +385,74 @@ def test_run_review_unmaterialized_raises_not_found(tmp_path, pg_ready) -> None:
             "test_rv_missing_xyz",
             "job_test_rv_missing",
             lambda p, n=None: None,
+            lambda: nullcontext(True),
         )
     assert excinfo.value.code == ErrorCode.NOT_FOUND.value
+
+
+# ── P1：缺口自愈受 sync 锁保护（纯逻辑单测，不触 PG / 外网）────────────────
+
+
+def _gap_ctx(tmp_path: Path, pid: str = "test_rv_gap") -> Ctx:
+    """造一个「持仓缺 bar」的最小 workspace：有组合文件、无 daily_bars。"""
+    ctx = Ctx(root=tmp_path)
+    ctx.ensure_sandbox()
+    pf_dir = ctx.local_repo / "portfolio"
+    pf_dir.mkdir(parents=True, exist_ok=True)
+    (pf_dir / f"{pid}.json").write_text(
+        json.dumps({"pid": pid, "positions": [{"secid": "510300.SH", "weight": 100}]}),
+        encoding="utf-8",
+    )
+    return ctx
+
+
+def test_ensure_gap_runs_sync_when_lock_free(tmp_path, monkeypatch) -> None:
+    """sync 锁空闲（``sync_lock()`` yield True）→ 执行内联增量同步。"""
+    import app.services.data_sync as ds
+    from app.services.review import _ensure_gap
+
+    calls: list[str] = []
+    monkeypatch.setattr(ds, "sync_workspace", lambda *a, **k: calls.append("sync"))
+
+    _ensure_gap(_gap_ctx(tmp_path), "test_rv_gap", lambda p, n=None: None,
+                lambda: nullcontext(True))
+    assert calls == ["sync"]
+
+
+def test_ensure_gap_skips_when_sync_lock_busy(tmp_path, monkeypatch) -> None:
+    """sync 锁被占（已有独立 sync job 在跑，``sync_lock()`` yield False）→ 跳过内联同步。"""
+    import app.services.data_sync as ds
+    from app.services.review import _ensure_gap
+
+    calls: list[str] = []
+    monkeypatch.setattr(ds, "sync_workspace", lambda *a, **k: calls.append("sync"))
+
+    _ensure_gap(_gap_ctx(tmp_path), "test_rv_gap", lambda p, n=None: None,
+                lambda: nullcontext(False))
+    assert calls == [], "锁被占时不得执行内联同步"
+
+
+def test_ensure_gap_no_gap_never_takes_lock(tmp_path, monkeypatch) -> None:
+    """无缺口 → 既不同步也不取锁。"""
+    import app.services.data_sync as ds
+    from app.services.review import _ensure_gap
+
+    calls: list[str] = []
+    monkeypatch.setattr(ds, "sync_workspace", lambda *a, **k: calls.append("sync"))
+    ctx = _gap_ctx(tmp_path)
+    bars = ctx.local_repo / "market"
+    bars.mkdir(parents=True, exist_ok=True)
+    (bars / "daily_bars.json").write_text(json.dumps({"510300.SH": [{"dt": "2026-01-05"}]}),
+                                          encoding="utf-8")
+    taken: list[str] = []
+
+    def lock() -> AbstractContextManager[bool]:
+        taken.append("lock")
+        return nullcontext(True)
+
+    _ensure_gap(ctx, "test_rv_gap", lambda p, n=None: None, lock)
+    assert taken == []
+    assert calls == []
 
 
 # ── T-C6：runs.summary.macro_liquidity 冻结字段（纯函数单测，不触 PG）──

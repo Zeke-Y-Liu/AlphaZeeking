@@ -22,7 +22,7 @@ const TOKENS: AuthTokens = {
   refresh: 'ref-1',
   token_type: 'bearer',
   expires_in: 900,
-  user: { id: 1, username: 'z', role: 'user' },
+  user: { id: 1, username: 'z' },
 };
 
 const Stub = { template: '<div />' };

@@ -9,7 +9,6 @@ export interface SignOptions {
   typ?: string;
   sub?: string;
   uid?: number;
-  role?: string;
 }
 
 /**
@@ -17,16 +16,10 @@ export interface SignOptions {
  * `ttl` 传负数即生成已过期令牌。
  */
 export function signToken(options: SignOptions = {}): string {
-  const {
-    secret = TEST_JWT_SECRET,
-    ttl = '15m',
-    typ = 'access',
-    sub = 'z',
-    uid = 1,
-    role = 'owner',
-  } = options;
+  const { secret = TEST_JWT_SECRET, ttl = '15m', typ = 'access', sub = 'z', uid = 1 } =
+    options;
   return new JwtService({ secret }).sign(
-    { sub, uid, role, typ },
+    { sub, uid, typ },
     { algorithm: 'HS256', expiresIn: ttl },
   );
 }

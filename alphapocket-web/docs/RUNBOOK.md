@@ -54,7 +54,7 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 | core 启动后大量 `500`，测试大量 `skip` | PG 不可达 | 确认 `AP_DATABASE_URL` 与 PG 端口；`make migrate-local` 重跑迁移 |
 | 登录接口 500 / 限流异常 | Redis 不可达 | 确认 `AP_REDIS_URL`。注：**登录锁定检查为 fail-open**（Redis 不可达时放行并记 WARNING），可用性优先 |
 | `/data/sync` 返 `503 UPSTREAM_RATE_LIMITED` | AKShare 熔断已打开 | 见 §3 |
-| 提交计算任务返 `409 JOB_LOCKED` | workspace 计算互斥 | 同一 workspace 同时仅 1 个计算 job；等前一个终态或前端排队轮询 |
+| 提交计算任务返 `409 JOB_LOCKED` | 计算互斥（单工作区：同一时刻仅 1 个计算 job）/ sync 全局唯一 | 不排队；`GET /api/v1/jobs/<id>` 等当前 job 终态后重试 |
 | 计算任务返 `409 VERIFY_GATE_FAILED` | 六项验证未全绿 | 先跑数据同步并查看 `/data/verifications` 明细，红灯项修复后再计算 |
 | 产物 404 | 产物未生成 / 对象存储不可达 | 确认 run 已 `done`；检查 MinIO（`AP_MINIO_*`） |
 | `make migrate` 报 `Target database is not up to date` | 迁移分叉 | 先 `alembic history` 对齐；PG 单写方只有 core，勿手工改表 |
@@ -133,9 +133,14 @@ DatasetSpec），每个数据集的 `sources[]` 按 `primary / cross / reconcile
 ## 4. workspace 的查看 / 重置
 
 - 根目录由 `AP_WORKSPACE_ROOT` 决定（默认 `var/ws/default`），布局
-  `var/ws/<name>/{remote,sandbox}`；`sandbox/data/ap.duckdb` 为因子宽表。
-- **DuckDB 单文件单写**：同一 workspace 的计算必须串行（`compute_lock`）；
-  sync 全局唯一（`sync_lock`）。切勿绕过 JobRunner 并发直连 DuckDB。
+  `var/ws/default/{remote,sandbox}`；`sandbox/data/ap.duckdb` 为因子宽表。
+- **单用户 · 单工作区 · 两把锁**：DuckDB 单文件单写，所有 job 经 `JobRunner.submit`
+  在锁内串行——计算 job（评估/回测/调仓单/分析）共用 compute 锁（同一时刻仅 1 个），
+  sync 全局唯一（sync 锁）；锁不再按 `ws_name` 分桶。持 compute 锁的 job 内联同步
+  （review 缺口自愈）须再取 sync 锁（`JobContext.hold_sync_lock`），锁被占即跳过。
+  切勿绕过 JobRunner 并发直连 DuckDB。
+- **单用户**：不区分角色/权限（`users.role` 已于迁移 0005 下线），鉴权只判「是否登录」；
+  审计 actor 固定为 `system`。
 - **数据集清单入口（T-R9）**：`alphapocket/applib/datasets/specs_*.py` 声明
   `DatasetSpec`（落盘路径/合并策略/入库表/验证联动/多源路由）——新数据集只改声明，
   即自动进增量合并（`_MERGEABLE` 由 active specs 派生）、provenance 登记与验证链路，
@@ -281,7 +286,8 @@ jobs/runs/verify_results 行数零变化。
   最大回撤为近 252 交易日窗口。
 - **日频 EOD**：数据口径为日频收盘，满足不了日内实时预期（§4.1 已明示）。
 - **QDII 溢价**：跨境品种场内价可偏离净值，执行前须人工核对 IOPV 溢价。
-- **β 单用户**：审计 actor 固定为 `system`；多用户/权限待接入登录用户后替换（T5.2）。
+- **单用户**：系统定位单用户（挂公网隧道时靠登录 + JWT 鉴权），无多租户隔离（无 owner_id）；
+  审计 actor 固定为 `system`，多用户/权限不在路线图内。
 - **引擎C 口径限制**：美联储资产负债表/美国 M2/欧日央行表在免费源缺失，D1 以政策利率+CPI 近似、
   US 的 D2 维度缺席（报告中透明登记）；引擎C 为市场级条件变量，不参与权重决策。
 - **指标新公式仍需代码实现（T-R 包）**：注册表只承载启停/参数/权重/锚点/维度归属；

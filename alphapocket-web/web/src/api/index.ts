@@ -221,7 +221,7 @@ export async function deletePortfolio(id: number | string): Promise<void> {
 /**
  * POST /v1/portfolios/{id}/review：异步评估（202 → {job_id, poll, data_risk}）。
  * 数据门禁不阻断评估：未全绿时 data_risk 提示数据风险（全绿为 null）；
- * workspace 计算互斥 → 409 JOB_LOCKED。
+ * 计算互斥（同一时刻仅 1 个计算 job，单工作区不排队）→ 409 JOB_LOCKED。
  */
 export async function reviewPortfolio(id: number | string): Promise<JobAccepted> {
   const { data } = await apiClient.post<JobAccepted>(API_PATHS.portfolioReview(id));

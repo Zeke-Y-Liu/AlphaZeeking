@@ -48,7 +48,6 @@ from app.models import AuditLog, ExecOrder, Job, Portfolio, RebalancePlan, Run
 from app.services import artifacts
 from app.services.workspace import WorkspaceManager
 
-WS_NAME = "default"
 DEFAULT_CAPITAL_CNY = 1_000_000.0
 AUDIT_ENTITY = "exec_order"
 
@@ -166,7 +165,7 @@ def create_exec_order(
     if portfolio is None:
         raise AppError(ErrorCode.NOT_FOUND, f"组合不存在：{plan.portfolio_id}")
 
-    ws_root = WorkspaceManager(settings).ensure(WS_NAME)
+    ws_root = WorkspaceManager(settings).ensure()
     review = _review_now(ws_root, portfolio.pid)
 
     plan_payload = plan.payload or {}

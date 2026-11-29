@@ -212,7 +212,7 @@ async function runSync(mode: SyncMode): Promise<void> {
     toast.success(mode === 'bootstrap' ? '全量同步完成' : '增量同步完成');
   } catch (err) {
     if (err instanceof ApiError && err.code === 'JOB_LOCKED') {
-      toast.info('同 workspace 有同步任务进行中，请稍后重试');
+      toast.info('已有同步任务在运行，请等其结束后重试');
     } else if (err instanceof ApiError && err.code === 'UPSTREAM_RATE_LIMITED') {
       toast.error('上游数据源限流/熔断中，请稍后重试');
     } else {

@@ -1,22 +1,23 @@
-"""异步 Job 运行器（T1.2，§6.1）。
+"""异步 Job 运行器（T1.2，§6.1；P1 单用户收敛）。
 
 设计
 ----
 - ``ThreadPoolExecutor(max_workers=2)``；job id 形态 ``job_<ts>_<rand>``（§5.1）。
 - 状态机（写 PG ``jobs`` 表）：``queued → running → done|failed``，字段更新
   ``status/progress/started_at/finished_at/result/error``。
-- 锁语义：``lock="compute"`` 用 ``WorkspaceManager.compute_lock(ws_name)``（同 workspace
-  互斥）；``lock="sync"`` 用 ``sync_lock()``（全局唯一）。**在 submit 时非阻塞获取**，
-  冲突抛 ``AppError(ErrorCode.JOB_LOCKED)``，由 HTTP 层转 ``409``（§6.1：不排队）。
+- 锁语义：``lock="compute"`` 用 ``WorkspaceManager.try_acquire_compute()``（同一时刻
+  最多 1 个计算 job）；``lock="sync"`` 用 ``try_acquire_sync()``（sync 全局唯一）。
+  系统为单工作区，锁不再按 ``ws_name`` 分桶。**在 submit 时非阻塞获取**，冲突抛
+  ``AppError(ErrorCode.JOB_LOCKED)``，由 HTTP 层转 ``409``（§6.1：不排队）。
 - 线程内 ``set_job_id(job_id)``（contextvar），使该 job 的日志自动带 ``job_id``。
 
-后续任务（T2.3/T3.2/T4.1）用法::
+用法::
 
     runner = request.app.state.job_runner          # 或 Depends(get_job_runner)
     job_id = runner.submit(
         type="review", params={...}, portfolio_id=pid,
         fn=lambda ctx: {"run_uid": do_review(ctx.ws_root, ctx.params)},
-        lock="compute", ws_name="default",
+        lock="compute",
     )
     return JSONResponse(status_code=202,
                         content={"job_id": job_id, "poll": f"/api/v1/jobs/{job_id}"})
@@ -32,9 +33,10 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import wait as _wait_futures
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -67,8 +69,9 @@ class JobContext:
     - ``job_id``：当前 job id；
     - ``report(progress, note=None)``：写 PG ``jobs.progress``（0-100，自动夹紧）；
       ``note`` 仅进日志（``jobs`` 表无 note 列）；
-    - ``ws_root``：该 job 所属 workspace 根目录（已 ``ensure``）；
-    - ``params`` / ``portfolio_id``：提交时透传，供 ``fn`` 读取。
+    - ``ws_root``：workspace 根目录（已 ``ensure``）；
+    - ``params`` / ``portfolio_id``：提交时透传，供 ``fn`` 读取；
+    - ``hold_sync_lock()``：持 compute 锁的 job 内联同步前须先取 sync 锁（见方法 docstring）。
     """
 
     job_id: str
@@ -76,9 +79,32 @@ class JobContext:
     params: dict[str, Any]
     portfolio_id: int | None
     _reporter: Callable[[int, str | None], None] = field(repr=False)
+    _workspace: WorkspaceManager | None = field(default=None, repr=False)
 
     def report(self, progress: int, note: str | None = None) -> None:
         self._reporter(progress, note)
+
+    def hold_sync_lock(self) -> AbstractContextManager[bool]:
+        """非阻塞获取 sync 锁并 ``yield`` 是否获得；退出时释放（未获得则不释放）。
+
+        供持 compute 锁的 job 内联执行同步（如 review 缺口自愈）使用：未获得说明
+        已有独立 sync job 在跑，调用方应跳过内联同步——否则会并发改写数据集 /
+        争抢 DuckDB 单写者。
+        """
+        ws = self._workspace
+        if ws is None:
+            return nullcontext(False)
+
+        @contextmanager
+        def _scope() -> Iterator[bool]:
+            acquired = ws.try_acquire_sync()
+            try:
+                yield acquired
+            finally:
+                if acquired:
+                    ws.release_sync()
+
+        return _scope()
 
 
 class JobRunner:
@@ -113,12 +139,11 @@ class JobRunner:
         portfolio_id: int | None,
         fn: Callable[[JobContext], dict | None],
         lock: str = "compute",
-        ws_name: str = "default",
     ) -> str:
         """提交一个异步 job，返回 ``job_id``。
 
         锁冲突时抛 ``AppError(ErrorCode.JOB_LOCKED)``（§6.1，不排队）。锁在 submit 时
-        获取、job 终态时释放，保证「同 workspace 同时最多 1 个计算 job / sync 全局唯一」。
+        获取、job 终态时释放，保证「同一时刻最多 1 个计算 job / sync 全局唯一」。
         """
         if lock not in VALID_LOCKS:
             raise ValueError(f"未知 lock 类型：{lock!r}（应为 'compute' 或 'sync'）")
@@ -126,22 +151,22 @@ class JobRunner:
         if lock == "sync":
             acquired = self._workspace.try_acquire_sync()
             release = self._workspace.release_sync
-            conflict = "sync 全局任务正在运行"
+            conflict = "已有同步任务在运行"
         else:
-            acquired = self._workspace.try_acquire_compute(ws_name)
-            release = partial(self._workspace.release_compute, ws_name)
-            conflict = f"workspace '{ws_name}' 已有计算任务在运行"
+            acquired = self._workspace.try_acquire_compute()
+            release = self._workspace.release_compute
+            conflict = "已有计算任务（评估/回测/调仓/分析）在运行"
 
         if not acquired:
             raise AppError(
                 ErrorCode.JOB_LOCKED,
-                f"任务被拒：{conflict}（§6.1 同一 workspace 计算互斥 / sync 全局唯一）",
+                f"任务被拒：{conflict}，请等其结束后重试（§6.1 不排队）",
             )
 
         job_id = self._new_job_id()
         params = params or {}
         try:
-            ws_root = self._workspace.ensure(ws_name)
+            ws_root = self._workspace.ensure()
             with session_scope() as db:
                 db.add(
                     Job(
@@ -182,6 +207,7 @@ class JobRunner:
                 params=params,
                 portfolio_id=portfolio_id,
                 _reporter=partial(self._report, job_id),
+                _workspace=self._workspace,
             )
             result = fn(ctx)
             self._update(

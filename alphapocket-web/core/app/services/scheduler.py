@@ -197,7 +197,7 @@ def submit_sync(runner: Any, today: date) -> str | None:
 def submit_one(runner: Any, portfolio_id: int, pid: str, today: date) -> str | None:
     """提交单组合 close_auto review job；锁冲突（JOB_LOCKED）返回 None。
 
-    与 ``POST /portfolios/{pid}/review`` 同构（``fn/lock/ws_name`` 一致），
+    与 ``POST /portfolios/{pid}/review`` 同构（``fn/lock`` 一致），
     仅 params 追加幂等标记。
     """
     from app.services.review import run_review
@@ -207,9 +207,10 @@ def submit_one(runner: Any, portfolio_id: int, pid: str, today: date) -> str | N
             type="review",
             params={"pid": pid, "trigger": TRIGGER, "date": today.isoformat()},
             portfolio_id=portfolio_id,
-            fn=lambda ctx: run_review(ctx.ws_root, pid, ctx.job_id, ctx.report),
+            fn=lambda ctx: run_review(
+                ctx.ws_root, pid, ctx.job_id, ctx.report, ctx.hold_sync_lock
+            ),
             lock="compute",
-            ws_name="default",
         )
     except AppError as exc:
         if exc.code is ErrorCode.JOB_LOCKED:

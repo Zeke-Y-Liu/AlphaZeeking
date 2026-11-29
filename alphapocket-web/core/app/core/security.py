@@ -3,7 +3,8 @@
 提供：密码哈希/校验、JWT 签发/解码、FastAPI 当前用户依赖。
 
 JWT 规格（冻结，实施书 T5.2）：HS256，密钥 ``AP_JWT_SECRET``；
-claims ``sub``=username、``uid``=users.id、``role``、``typ``∈{access,refresh}、``iat``、``exp``。
+claims ``sub``=username、``uid``=users.id、``typ``∈{access,refresh}、``iat``、``exp``。
+单用户系统：令牌不携带角色，鉴权只判「是否登录」。
 """
 from __future__ import annotations
 
@@ -73,7 +74,6 @@ def _create_token(user: User, typ: str, ttl_seconds: int) -> str:
     payload: dict[str, Any] = {
         "sub": user.username,
         "uid": user.id,
-        "role": user.role,
         "typ": typ,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(seconds=ttl_seconds)).timestamp()),

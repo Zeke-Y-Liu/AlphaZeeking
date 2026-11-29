@@ -212,10 +212,9 @@ def materialize(
     positions: Sequence[tuple[str, Decimal]],
     secmap: dict[str, Security],
     settings: Settings,
-    ws_name: str = "default",
 ) -> Path:
-    """写 ``workspace_root/<ws>/repo/portfolio/{pid}.json``，返回文件路径。"""
-    root = WorkspaceManager(settings).ensure(ws_name)
+    """写 ``workspace_root/repo/portfolio/{pid}.json``，返回文件路径。"""
+    root = WorkspaceManager(settings).ensure()
     target_dir = root / "repo" / "portfolio"
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / f"{portfolio.pid}.json"

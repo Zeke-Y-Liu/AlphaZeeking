@@ -15,12 +15,17 @@
 4. ``portfolio_review`` / ``portfolio_rebalance_plan``（applib 工具）→ 渲染报告 →
    上传产物（MinIO）→ 写 ``runs`` 记录 → 返回 ``{run_uid, artifact_keys, summary}``。
 
-β 阶段限制（登记，不单方面改契约）
----------------------------------
-- ``_ensure_gap`` **直接调用** ``sync_workspace`` 未持 sync 全局锁（§4.2 限频/熔断
-  与全局互斥）；当前 review job 持 compute 锁，缺口自愈与独立 sync job 之间缺少
-  sync 锁保护。δ 阶段接入 ``WorkspaceManager.sync_lock()`` 后再收紧。
-- ``summary.signal_states`` 口径修正：applib ``compute_beta`` 产出的 signal 项**无**
+锁与缺口自愈
+------------
+review job 由 ``JobRunner.submit`` 持有 compute 锁。``_ensure_gap`` 的内联增量同步
+经 ``JobContext.hold_sync_lock()`` **再取 sync 锁**：锁被占说明已有独立 sync job
+在跑（其结束即补齐缺口）→ 直接跳过，绝不并发改写数据集 / 争抢 DuckDB 单写者
+（β 阶段登记的「未持 sync 锁」限制至此收口）。§4.2 的限频/熔断检查仍由独立 sync
+入口负责，缺口自愈作为 best-effort 路径不重复熔断判断。
+
+口径修正（登记）
+----------------
+- ``summary.signal_states``：applib ``compute_beta`` 产出的 signal 项**无**
   ``state`` 字段，真实状态在 ``positions[].beta.state``（above/below/neutral）。故按
   持仓的 ``beta.state`` 计数；仅当持仓无 beta 结构时退回 ``signals[].state``。缺失/
   未知一律归 ``neutral``。
@@ -30,6 +35,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -50,11 +56,15 @@ _SIGNAL_STATES = ("above", "below", "neutral")
 
 
 def _ensure_gap(
-    ctx: Ctx, pid: str, progress: Callable[[int, str | None], None]
+    ctx: Ctx,
+    pid: str,
+    progress: Callable[[int, str | None], None],
+    sync_lock: Callable[[], AbstractContextManager[bool]],
 ) -> None:
     """缺口自愈（best-effort）：持仓缺 bar 时尝试增量同步；失败不阻断。
 
-    仅当 ``review_auto_incremental`` 为真时执行；未持 sync 全局锁（见模块 docstring）。
+    仅当 ``review_auto_incremental`` 为真时执行。内联同步在 ``sync_lock()`` 保护下
+    执行：未获得锁 = 已有独立 sync job 在跑（其结束即补齐缺口）→ 跳过本段同步。
     """
     try:
         if not get_settings().review_auto_incremental:
@@ -77,7 +87,11 @@ def _ensure_gap(
         logger.info("组合 %s 存在缺口标的 %s，尝试增量同步自愈", pid, missing)
         from app.services.data_sync import sync_workspace
 
-        sync_workspace(ctx.root, mode="incremental", progress=progress)
+        with sync_lock() as acquired:
+            if not acquired:
+                logger.info("sync 锁被占（已有同步在跑），跳过缺口自愈 pid=%s", pid)
+                return
+            sync_workspace(ctx.root, mode="incremental", progress=progress)
     except Exception:  # noqa: BLE001 - 缺口自愈失败不得阻断 review
         logger.warning("缺口自愈失败（忽略，不阻断 review）pid=%s", pid, exc_info=True)
 
@@ -170,9 +184,11 @@ def run_review(
     pid: str,
     job_id: str,
     progress: Callable[[int, str | None], None],
+    sync_lock: Callable[[], AbstractContextManager[bool]],
 ) -> dict[str, Any]:
     """评估 job 主体：物化 → 缺口自愈 → 评估/调仓 → 渲染 → 上传 → 写 runs。
 
+    ``sync_lock``：``JobContext.hold_sync_lock``（缺口自愈内联同步前取 sync 锁）。
     返回 ``{"run_uid", "artifact_keys", "summary"}``（落 ``jobs.result``）。
     """
     ctx = Ctx(root=Path(ws_root))
@@ -186,7 +202,7 @@ def run_review(
         raise AppError(ErrorCode.NOT_FOUND, f"组合不存在或未物化：{pid}")
 
     # 3) 缺口自愈（best-effort）
-    _ensure_gap(ctx, pid, progress)
+    _ensure_gap(ctx, pid, progress, sync_lock)
 
     # 4) 引擎 A/B 评估
     progress(30, "引擎A/B 评估")

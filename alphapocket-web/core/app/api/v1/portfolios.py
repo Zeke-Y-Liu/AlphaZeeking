@@ -312,9 +312,10 @@ def create_review(
         type="review",
         params={"pid": pid},
         portfolio_id=portfolio.id,
-        fn=lambda ctx: review_svc.run_review(ctx.ws_root, pid, ctx.job_id, ctx.report),
+        fn=lambda ctx: review_svc.run_review(
+            ctx.ws_root, pid, ctx.job_id, ctx.report, ctx.hold_sync_lock
+        ),
         lock="compute",
-        ws_name="default",
     )
     return JSONResponse(
         status_code=202,

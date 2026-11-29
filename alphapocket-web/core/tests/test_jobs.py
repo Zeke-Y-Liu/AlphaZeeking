@@ -14,6 +14,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,7 +25,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.logging import get_job_id
 from app.db.session import SessionLocal, session_scope
 from app.models import Job
-from app.services.jobs import MAX_ERROR_LEN, STALE_ERROR, JobRunner
+from app.services.jobs import MAX_ERROR_LEN, STALE_ERROR, JobContext, JobRunner
 from app.services.workspace import WorkspaceManager
 
 # ── fixtures ────────────────────────────────────────────────────
@@ -132,7 +133,6 @@ def test_three_compute_jobs_serialize_and_persist(runner, tracked, pg_ready) -> 
                     portfolio_id=None,
                     fn=make_fn(i),
                     lock="compute",
-                    ws_name="ws-serial",
                 )
             except AppError as exc:
                 assert exc.code == ErrorCode.JOB_LOCKED.value
@@ -153,7 +153,7 @@ def test_three_compute_jobs_serialize_and_persist(runner, tracked, pg_ready) -> 
 
     assert len(job_ids) == 3
     rows = [_wait_terminal(jid) for jid in job_ids]
-    assert active["max"] == 1, "同一 workspace 计算 job 发生了并行（互斥失败）"
+    assert active["max"] == 1, "计算 job 发生了并行（互斥失败）"
     assert all(r.status == "done" for r in rows)
     assert all(r.progress == 100 for r in rows)
     assert all(r.started_at is not None and r.finished_at is not None for r in rows)
@@ -164,52 +164,161 @@ def test_second_compute_submit_raises_job_locked(runner, tracked, pg_ready) -> N
     """用例 2：计算锁被占用时第二次 submit(lock="compute") 抛 JOB_LOCKED。"""
     first = runner.submit(
         type="review", params={}, portfolio_id=None,
-        fn=_sleep_fn(0.25, {"ok": True}), lock="compute", ws_name="ws-lock",
+        fn=_sleep_fn(0.25, {"ok": True}), lock="compute",
     )
     tracked.append(first)
     with pytest.raises(AppError) as excinfo:
         runner.submit(
             type="review", params={}, portfolio_id=None,
-            fn=_sleep_fn(0.05), lock="compute", ws_name="ws-lock",
+            fn=_sleep_fn(0.05), lock="compute",
         )
     assert excinfo.value.code == ErrorCode.JOB_LOCKED.value
     assert excinfo.value.status_code == 409
+    assert "计算" in excinfo.value.message
     assert _wait_terminal(first).status == "done"
 
 
-def test_sync_lock_global_and_independent_of_compute(runner, tracked, pg_ready) -> None:
-    """用例 3：sync 全局唯一（不同 ws 也互斥），且与 compute 锁互不干扰。"""
+def test_sync_lock_unique_and_independent_of_compute(runner, tracked, pg_ready) -> None:
+    """用例 3（§6.1）：sync 全局唯一，且与 compute 锁互不干扰。
+
+    单工作区下不再按 ws_name 分桶，语义不变：建档/建组合自动触发的后台同步进行中，
+    用户仍可立即跑评估/分析（compute 锁独立）。
+    """
     sync_job = runner.submit(
         type="data_sync", params={}, portfolio_id=None,
-        fn=_sleep_fn(0.25, {"ok": True}), lock="sync", ws_name="ws-a",
+        fn=_sleep_fn(0.3, {"ok": True}), lock="sync",
     )
     tracked.append(sync_job)
-    # compute 使用不同锁，仍可提交
-    comp_job = runner.submit(
-        type="review", params={}, portfolio_id=None,
-        fn=_sleep_fn(0.05, {"ok": True}), lock="compute", ws_name="ws-a",
-    )
-    tracked.append(comp_job)
-    # sync 全局唯一：即便 ws_name 不同也拒绝
+    # sync 运行中：再提交 sync 被拒
     with pytest.raises(AppError) as excinfo:
         runner.submit(
             type="data_sync", params={}, portfolio_id=None,
-            fn=_sleep_fn(0.05), lock="sync", ws_name="ws-b",
+            fn=_sleep_fn(0.05), lock="sync",
         )
     assert excinfo.value.code == ErrorCode.JOB_LOCKED.value
+    assert "同步" in excinfo.value.message
+    # sync 运行中：compute 照常可提交
+    comp_job = runner.submit(
+        type="review", params={}, portfolio_id=None,
+        fn=_sleep_fn(0.05, {"ok": True}), lock="compute",
+    )
+    tracked.append(comp_job)
     assert _wait_terminal(sync_job).status == "done"
     assert _wait_terminal(comp_job).status == "done"
 
+    # 反方向：compute 运行中，sync 照常可提交
+    comp2 = runner.submit(
+        type="review", params={}, portfolio_id=None,
+        fn=_sleep_fn(0.25, {"ok": True}), lock="compute",
+    )
+    tracked.append(comp2)
+    sync2 = runner.submit(
+        type="data_sync", params={}, portfolio_id=None,
+        fn=_sleep_fn(0.05, {"ok": True}), lock="sync",
+    )
+    tracked.append(sync2)
+    assert _wait_terminal(comp2).status == "done"
+    assert _wait_terminal(sync2).status == "done"
+
+
+def test_hold_sync_lock_inside_compute_job(runner, tracked, pg_ready) -> None:
+    """用例 3b：持 compute 锁的 job 内 ``ctx.hold_sync_lock()``——
+    已有 sync 在跑 → 不获得；sync 锁空闲 → 获得，作用域退出即释放（不泄漏）。"""
+    seen: dict[str, object] = {}
+    sync_started = threading.Event()
+    let_sync_finish = threading.Event()
+
+    def sync_fn(_ctx) -> dict:
+        sync_started.set()
+        let_sync_finish.wait(5)
+        return {"ok": True}
+
+    def compute_while_sync(ctx) -> dict:
+        with ctx.hold_sync_lock() as got:
+            seen["while_sync_running"] = got
+        return {"ok": True}
+
+    def compute_after_sync(ctx) -> dict:
+        with ctx.hold_sync_lock() as first:
+            seen["first"] = first
+        with ctx.hold_sync_lock() as second:
+            seen["reacquired_after_release"] = second
+        return {"ok": True}
+
+    sync_job = runner.submit(
+        type="data_sync", params={}, portfolio_id=None, fn=sync_fn, lock="sync",
+    )
+    tracked.append(sync_job)
+    assert sync_started.wait(5)
+    comp_job = runner.submit(
+        type="review", params={}, portfolio_id=None, fn=compute_while_sync, lock="compute",
+    )
+    tracked.append(comp_job)
+    assert _wait_terminal(comp_job).status == "done"
+    assert seen["while_sync_running"] is False
+    # 未获得锁的 job 不得误释放他人的锁：原 sync 仍在跑，再提交 sync 依旧被拒
+    with pytest.raises(AppError) as busy:
+        runner.submit(
+            type="data_sync", params={}, portfolio_id=None,
+            fn=_sleep_fn(0.05), lock="sync",
+        )
+    assert busy.value.code == ErrorCode.JOB_LOCKED.value
+
+    let_sync_finish.set()
+    assert _wait_terminal(sync_job).status == "done"
+
+    comp2 = runner.submit(
+        type="review", params={}, portfolio_id=None, fn=compute_after_sync, lock="compute",
+    )
+    tracked.append(comp2)
+    assert _wait_terminal(comp2).status == "done"
+    assert seen["first"] is True
+    assert seen["reacquired_after_release"] is True
+
+    # compute job 未泄漏 sync 锁：sync 仍可提交
+    sync2 = runner.submit(
+        type="data_sync", params={}, portfolio_id=None,
+        fn=_sleep_fn(0.01, {"ok": True}), lock="sync",
+    )
+    tracked.append(sync2)
+    assert _wait_terminal(sync2).status == "done"
+
+
+def test_hold_sync_lock_without_workspace_yields_false() -> None:
+    """手工构造的 JobContext（无 WorkspaceManager）→ ``hold_sync_lock()`` 恒为 False 且不抛。"""
+    ctx = JobContext(
+        job_id="job_manual", ws_root=Path("."), params={}, portfolio_id=None,
+        _reporter=lambda p, n=None: None,
+    )
+    with ctx.hold_sync_lock() as got:
+        assert got is False
+
+
+def test_unknown_lock_rejected(runner, tracked, pg_ready) -> None:
+    """非法 lock 类型 → ValueError（不触锁、不落库）。"""
+    with pytest.raises(ValueError):
+        runner.submit(
+            type="review", params={}, portfolio_id=None, fn=_sleep_fn(0.01), lock="other",
+        )
+    # 锁未被误占：正常提交仍可通过
+    jid = runner.submit(
+        type="review", params={}, portfolio_id=None, fn=_sleep_fn(0.01, {"ok": True}),
+        lock="compute",
+    )
+    tracked.append(jid)
+    assert _wait_terminal(jid).status == "done"
+
 
 def test_failed_job_records_truncated_error(runner, tracked, pg_ready) -> None:
-    """用例 4：任务抛异常 → job failed、error 非空且截断（无堆栈全文）、不卡 running。"""
+    """用例 4：任务抛异常 → job failed、error 非空且截断（无堆栈全文）、不卡 running；
+    异常路径同样释放锁（后续 job 可提交）。"""
 
     def boom(_ctx) -> dict:
         raise ValueError("boom-" + "x" * 5000)
 
     jid = runner.submit(
         type="review", params={}, portfolio_id=None, fn=boom,
-        lock="compute", ws_name="ws-fail",
+        lock="compute",
     )
     tracked.append(jid)
     job = _wait_terminal(jid)
@@ -218,6 +327,14 @@ def test_failed_job_records_truncated_error(runner, tracked, pg_ready) -> None:
     assert len(job.error) <= MAX_ERROR_LEN
     assert "Traceback" not in job.error
     assert job.finished_at is not None
+
+    # 失败路径释放锁：锁若泄漏，此处 submit 会抛 JOB_LOCKED
+    after = runner.submit(
+        type="review", params={}, portfolio_id=None, fn=_sleep_fn(0.01, {"ok": True}),
+        lock="compute",
+    )
+    tracked.append(after)
+    assert _wait_terminal(after).status == "done"
 
 
 def test_recover_stale_marks_old_running_failed(runner, tracked, pg_ready) -> None:
@@ -270,7 +387,7 @@ def test_job_id_contextvar_inside_job(runner, tracked, pg_ready) -> None:
 
     jid = runner.submit(
         type="review", params={}, portfolio_id=None, fn=fn,
-        lock="compute", ws_name="ws-ctx",
+        lock="compute",
     )
     tracked.append(jid)
     job = _wait_terminal(jid)

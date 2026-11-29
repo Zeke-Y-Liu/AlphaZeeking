@@ -85,7 +85,6 @@ def test_login_success_issues_decodable_tokens(client: TestClient) -> None:
     assert body["token_type"] == "bearer"
     assert body["expires_in"] == 900
     assert body["user"]["username"] == DEMO_USER
-    assert body["user"]["role"] == "owner"
     assert isinstance(body["user"]["id"], int)
 
     access = decode_token(body["access"], "access")

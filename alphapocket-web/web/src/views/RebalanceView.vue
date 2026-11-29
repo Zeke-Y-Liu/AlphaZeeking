@@ -215,7 +215,7 @@ async function rerunPlan(): Promise<void> {
     if (err instanceof ApiError && err.code === 'VERIFY_GATE_FAILED') {
       toast.error('数据验证未全绿，调仓评估被门禁拦截，请前往数据页');
     } else if (err instanceof ApiError && err.code === 'JOB_LOCKED') {
-      toast.info('同 workspace 有计算任务进行中，请稍后重试');
+      toast.info('已有计算任务（评估 / 回测 / 调仓 / 分析）在运行，请稍后重试');
     } else {
       toast.error(messageOf(err));
     }

@@ -21,7 +21,7 @@ function tokenBundle(): Record<string, unknown> {
     refresh: 'REFRESH.JWT.TOKEN',
     token_type: 'bearer',
     expires_in: 900,
-    user: { id: 1, username: 'z', role: 'owner' },
+    user: { id: 1, username: 'z' },
   };
 }
 
@@ -63,7 +63,7 @@ async function startAuthMockCore(): Promise<MockAuthCore> {
         return;
       }
       if (path === '/api/v1/auth/me') {
-        send(200, { id: 1, username: 'z', role: 'owner' });
+        send(200, { id: 1, username: 'z' });
         return;
       }
       send(200, { ok: true, path, method: req.method });
@@ -148,7 +148,7 @@ describe('Auth (e2e, mock core)', () => {
       .set('Authorization', `Bearer ${signToken()}`)
       .expect(200);
 
-    expect(res.body).toEqual({ id: 1, username: 'z', role: 'owner' });
+    expect(res.body).toEqual({ id: 1, username: 'z' });
   });
 
   it('无 token 访问 /api/v1/portfolios → 401 UNAUTHORIZED', async () => {

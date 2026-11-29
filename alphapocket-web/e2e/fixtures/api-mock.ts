@@ -583,7 +583,7 @@ async function handle(route: Route, store: MockStore): Promise<void> {
       refresh: 'e2e-refresh',
       token_type: 'bearer',
       expires_in: 3600,
-      user: { id: 1, username: 'z', role: 'owner' },
+      user: { id: 1, username: 'z' },
     });
   }
   if (method === 'POST' && path === '/auth/refresh') {
@@ -592,11 +592,11 @@ async function handle(route: Route, store: MockStore): Promise<void> {
       refresh: 'e2e-refresh',
       token_type: 'bearer',
       expires_in: 3600,
-      user: { id: 1, username: 'z', role: 'owner' },
+      user: { id: 1, username: 'z' },
     });
   }
   if (method === 'GET' && path === '/auth/me') {
-    return ok(route, { id: 1, username: 'z', role: 'owner' });
+    return ok(route, { id: 1, username: 'z' });
   }
   if (method === 'GET' && path === '/healthz') return ok(route, { status: 'ok' });
 
@@ -810,7 +810,7 @@ async function handle(route: Route, store: MockStore): Promise<void> {
       if (!pf) return fail(route, 404, 'NOT_FOUND', `组合不存在：${m[1]}`);
       // 互斥对三类计算任务均生效
       if (store.jobLocked) {
-        return fail(route, 409, 'JOB_LOCKED', '同 workspace 有计算任务进行中');
+        return fail(route, 409, 'JOB_LOCKED', '已有计算任务在运行');
       }
       // 门禁只拦截回测 / 调仓；评估不阻断，改为下发 data_risk 提示
       if (store.gateFail && suffix !== '/review') {

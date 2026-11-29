@@ -746,7 +746,6 @@ export interface ResearchNote {
 export interface AuthUser {
   id: number;
   username: string;
-  role: string;
 }
 
 /** POST /auth/login、POST /auth/refresh 的响应体（token 走响应体，前端持久化见 auth store 的 XSS 说明）。 */

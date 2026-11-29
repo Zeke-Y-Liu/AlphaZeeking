@@ -21,7 +21,7 @@ class ErrorCode(StrEnum):
     """对外错误码（取值与 §6.3 完全一致）。"""
 
     VERIFY_GATE_FAILED = "VERIFY_GATE_FAILED"       # 409 数据门禁未全绿
-    JOB_LOCKED = "JOB_LOCKED"                       # 409 workspace 计算互斥
+    JOB_LOCKED = "JOB_LOCKED"                       # 409 计算互斥 / sync 全局唯一
     WEIGHT_NOT_NORMALIZED = "WEIGHT_NOT_NORMALIZED"  # 422 权重越界
     SECURITY_NOT_FOUND = "SECURITY_NOT_FOUND"       # 422 标的不存在
     ACK_REQUIRED = "ACK_REQUIRED"                   # 422 缺少纪律确认

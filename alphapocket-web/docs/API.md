@@ -37,10 +37,11 @@
   "refresh": "<JWT>",
   "token_type": "bearer",
   "expires_in": 900,
-  "user": {"id": 1, "username": "z", "role": "owner"}
+  "user": {"id": 1, "username": "z"}
 }
 ```
 
+- **单用户系统**：不区分角色/权限，鉴权只判「是否登录」；用户对象与 JWT 均不含 `role`；
 - 用户名/密码错误 → `401 UNAUTHORIZED`（不区分用户是否存在，防枚举）；
 - 连续失败超阈值 → `429 ACCOUNT_LOCKED`（锁定窗口见 `core/app/api/v1/auth.py`）。
 
@@ -50,7 +51,7 @@
 
 ### GET `/api/auth/me`
 
-→ `{"id": 1, "username": "z", "role": "owner"}`（需 Bearer access）。
+→ `{"id": 1, "username": "z"}`（需 Bearer access）。
 
 ## 3. 统一响应约定
 
@@ -82,7 +83,7 @@ review 端点额外携带 `data_risk`（数据门禁不阻断评估；未全绿�
 | code | HTTP | 场景 |
 | --- | --- | --- |
 | `VERIFY_GATE_FAILED` | 409 | 数据门禁未全绿即请求计算 |
-| `JOB_LOCKED` | 409 | workspace 计算互斥冲突（同步 job 全局唯一） |
+| `JOB_LOCKED` | 409 | 计算互斥冲突：同一时刻最多 1 个计算 job（评估/回测/调仓单/分析），同步 job 全局唯一；两者互不阻塞。单工作区、不排队——等当前 job 终态后重试 |
 | `WEIGHT_NOT_NORMALIZED` | 422 | 组合权重和越界（附归一建议） |
 | `SECURITY_NOT_FOUND` | 422 | 标的未注册 |
 | `ACK_REQUIRED` | 422 | 执行单确认缺少纪律声明（`ack_discipline:true`） |
@@ -123,7 +124,7 @@ review 端点额外携带 `data_risk`（数据门禁不阻断评估；未全绿�
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/v1/data/sync` | `{mode: bootstrap\|incremental\|refresh, secid?}` → `202` job；`refresh` 必须带 `secid`；结束时自动跑六项验证。熔断中 → `503`，运行中重复提交 → `409 JOB_LOCKED`。V4-β：universe 支持 A股/港股（新浪 qfq+raw、腾讯交叉、除息日豁免）/美股（腾讯主序列 raw 口径、新浪 raw 对账）混合 |
+| POST | `/api/v1/data/sync` | `{mode: bootstrap\|incremental\|refresh, secid?}` → `202` job；`refresh` 必须带 `secid`；结束时自动跑六项验证。熔断中 → `503`，已有同步在运行 → `409 JOB_LOCKED`。V4-β：universe 支持 A股/港股（新浪 qfq+raw、腾讯交叉、除息日豁免）/美股（腾讯主序列 raw 口径、新浪 raw 对账）混合 |
 | GET | `/api/v1/data/status` | 各标的最后 bar 日期/缺口/距今（**按市场分组**：三市场交易日历独立）、universe 汇总（含 `markets` 计数）、最近验证与 sync 状态 |
 | GET | `/api/v1/data/verifications?limit=` | 六项验证明细列表；`limit` ∈ [1,200]，默认 20；返回 `{items, count, limit}` |
 

@@ -76,7 +76,6 @@ def create_rebalance_plan(pid: str, db: DbDep, runner: RunnerDep) -> JSONRespons
         portfolio_id=portfolio.id,
         fn=lambda ctx: plan_svc.run_plan_job(ctx.ws_root, pid, ctx.job_id, ctx.report),
         lock="compute",
-        ws_name="default",
     )
     return JSONResponse(
         status_code=PLAN_ACCEPTED,

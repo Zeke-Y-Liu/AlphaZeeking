@@ -13,7 +13,6 @@ const WHITELIST = new Set(['/healthz', '/api/auth/login', '/api/auth/refresh']);
 interface AccessPayload {
   sub?: string;
   uid?: number;
-  role?: string;
   typ?: string;
 }
 

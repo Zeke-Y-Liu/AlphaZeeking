@@ -310,7 +310,7 @@ function handleEvalError(err: unknown): void {
   if (err instanceof ApiError) {
     if (err.code === 'JOB_LOCKED') {
       queued.value = true;
-      toast.info('同 workspace 有计算任务进行中，评估已排队，请稍后重试');
+      toast.info('已有计算任务（评估 / 回测 / 调仓 / 分析）在运行，本次评估未提交，请等其结束后重试');
       return;
     }
     toast.error(err.message);
@@ -346,7 +346,7 @@ async function evaluate(): Promise<void> {
 const syncingSec = ref(false);
 
 /** 拉取组合持仓标的数据（逐只 refresh，近 5 日窗口增量合并）。
- * sync 全局互斥：任一持仓已在同步 → 本组合其余持仓顺延提示（用户稍后重试即可）。
+ * sync 全局互斥：已有同步在跑 → 本次不提交，提示稍后重试（用户稍后重试即可）。
  */
 async function syncPositions(): Promise<void> {
   const positions = pf.value?.positions ?? [];
@@ -360,7 +360,7 @@ async function syncPositions(): Promise<void> {
     await load();
   } catch (err) {
     if (err instanceof ApiError && err.code === 'JOB_LOCKED') {
-      toast.info('已有同步任务在运行，完成后数据自动覆盖；稍后可再拉其余持仓');
+      toast.info('已有同步任务在运行，本次未提交；稍后可再拉其余持仓');
     } else {
       toast.error(err instanceof Error ? err.message : '拉取失败');
     }
@@ -408,7 +408,7 @@ onMounted(load);
       <RouterLink class="pd-risk__link" to="/data" data-test="risk-link">前往数据页查看明细</RouterLink>
     </div>
     <p v-if="queued" class="ap-muted pd-note" data-test="queued-hint">
-      同 workspace 有计算任务进行中，评估已排队，请稍后重试。
+      已有计算任务（评估 / 回测 / 调仓 / 分析）在运行，本次评估未提交；请等其结束后重试。
     </p>
     <p v-if="evaluating" class="ap-muted pd-note" data-test="eval-progress">评估中… {{ progress }}%</p>
 

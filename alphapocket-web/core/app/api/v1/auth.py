@@ -56,7 +56,6 @@ class RefreshIn(BaseModel):
 class UserOut(BaseModel):
     id: int
     username: str
-    role: str
 
 
 class TokenOut(BaseModel):
@@ -73,7 +72,7 @@ def _issue_tokens(user: User) -> TokenOut:
         refresh=create_refresh_token(user),
         token_type="bearer",
         expires_in=access_ttl_seconds(),
-        user=UserOut(id=user.id, username=user.username, role=user.role),
+        user=UserOut(id=user.id, username=user.username),
     )
 
 
@@ -147,4 +146,4 @@ def refresh(payload: RefreshIn, db: DbDep) -> TokenOut:
 @router.get("/me", response_model=UserOut)
 def me(user: CurrentUser) -> UserOut:
     """返回当前登录用户（需有效 access token）。"""
-    return UserOut(id=user.id, username=user.username, role=user.role)
+    return UserOut(id=user.id, username=user.username)

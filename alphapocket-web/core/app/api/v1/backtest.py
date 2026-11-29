@@ -142,7 +142,6 @@ def create_backtest(
             ctx.ws_root, portfolio.pid, params, ctx.job_id, ctx.report
         ),
         lock="compute",
-        ws_name="default",
     )
     return JSONResponse(
         status_code=BT_ACCEPTED,
