@@ -11,6 +11,8 @@
 - ``GET    /analysis/{aid}/news``          最近消息（直读数据集）
 - ``POST   /analysis/{aid}/news/refresh``  刷新该标的新闻（小 job）
 - ``POST   /analysis/{aid}/backtest``      影子组合回测（复用现有回测链路）
+- ``GET    /analysis/{aid}/note``          研究笔记（未写过 → 空白模板，``exists=false``）
+- ``PUT    /analysis/{aid}/note``          写入研究笔记（upsert；结论/论点/证据/估值/催化/风险/跟踪项）
 
 本模块定义模块级 ``router``，由 ``app/api/v1/__init__.py`` 自动发现注册。
 """
@@ -37,6 +39,7 @@ from app.db.session import get_db
 from app.models import Security
 from app.services import analysis as svc
 from app.services import backtest_svc, verification
+from app.services import notes as notes_svc
 from app.services.workspace import WorkspaceManager
 
 logger = logging.getLogger("app.api.analysis")
@@ -71,7 +74,8 @@ class AnalysisUpdate(BaseModel):
 
 def _out(profile, db: Session) -> dict[str, Any]:
     portfolio = svc.shadow_portfolio(db, profile.aid)
-    return svc.to_out(profile, latest_run=svc.latest_run_of(db, portfolio.id))
+    return svc.to_out(profile, latest_run=svc.latest_run_of(db, portfolio.id),
+                      note_rating=notes_svc.ratings_by_aid(db, [profile.aid]).get(profile.aid))
 
 
 # ── CRUD ────────────────────────────────────────────────────────
@@ -79,14 +83,16 @@ def _out(profile, db: Session) -> dict[str, Any]:
 
 @router.get("")
 def list_analyses(db: DbDep, include_archived: bool = False) -> list[dict[str, Any]]:
-    """分析档案列表（默认仅 active）；附最近一次 run 摘要。"""
+    """分析档案列表（默认仅 active）；附最近一次 run 摘要与研究笔记评级。"""
     profiles = svc.list_profiles(db, include_archived=include_archived)
+    ratings = notes_svc.ratings_by_aid(db, [p.aid for p in profiles])
     out = []
     for p in profiles:
         try:
-            out.append(_out(p, db))
+            out.append(svc.to_out(p, latest_run=svc.latest_run_of(
+                db, svc.shadow_portfolio(db, p.aid).id), note_rating=ratings.get(p.aid)))
         except AppError:                 # 影子组合缺失（历史脏数据）→ 仍返回档案
-            out.append(svc.to_out(p, latest_run=None))
+            out.append(svc.to_out(p, latest_run=None, note_rating=ratings.get(p.aid)))
     return out
 
 
@@ -120,7 +126,26 @@ def update_analysis(aid: str, payload: AnalysisUpdate, db: DbDep) -> dict[str, A
 def delete_analysis(aid: str, db: DbDep) -> dict[str, Any]:
     """软删档案 + 影子组合级联归档（组合记录保留以追溯历史 run）。"""
     profile = svc.archive_profile(db, svc.get_or_404(db, aid))
-    return svc.to_out(profile, latest_run=None)
+    return svc.to_out(profile, latest_run=None,
+                      note_rating=notes_svc.ratings_by_aid(db, [aid]).get(aid))
+
+
+# ── 研究笔记（P0：结论/论点/证据/估值/催化/风险/跟踪项）────────────
+
+
+@router.get("/{aid}/note")
+def get_note(aid: str, db: DbDep) -> dict[str, Any]:
+    """研究笔记；未写过 → ``exists=false`` 且 ``content`` 为空白模板（归档档案仍可读）。"""
+    return notes_svc.read_note(db, svc.get_or_404(db, aid))
+
+
+@router.put("/{aid}/note")
+def put_note(aid: str, payload: notes_svc.NoteContent, db: DbDep) -> dict[str, Any]:
+    """写入研究笔记（upsert：一个档案一份笔记；写审计）。"""
+    profile = svc.get_or_404(db, aid)
+    if profile.status != "active":
+        raise AppError(ErrorCode.NOT_FOUND, f"分析档案已归档：{aid}")
+    return notes_svc.to_out(notes_svc.upsert_note(db, profile, payload), profile)
 
 
 # ── 分析 job ────────────────────────────────────────────────────

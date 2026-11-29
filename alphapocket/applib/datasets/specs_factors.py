@@ -19,6 +19,20 @@ SPECS: list[DatasetSpec] = [
                            "新浪财经/东方财富")],
         note="财务报告期/分红（引擎A 估值/质量/成长/红利因子输入；PIT 按披露窗口推算）"),
     DatasetSpec(
+        name="financial_statements", path="factors/financial_statements.json", category="factors",
+        merge_policy="fill_missing", always=True,
+        duckdb_table=None,
+        verifications=[],
+        sources=[SourceRef("sina_em", "primary",
+                           "ak.stock_financial_report_sina(A股三表宽表，含真实公告日) + "
+                           "stock_financial_hk_report_em(港股长表，按 STD_ITEM_CODE) + "
+                           "stock_financial_us_report_em(美股年报长表，按 STD_ITEM_CODE)",
+                           "三市场统一为 income/balance/cashflow 三组关键科目（研究视图，原币口径不折算）；"
+                           "A股 announce_date 取新浪「公告日期」（缺失回退报告期+披露窗口），港美沿用 +90d 保守窗口；"
+                           "美股仅年报口径（上游只开放年报）；单标的/单表失败 → 该组缺省，不阻断同步",
+                           "新浪财经/东方财富")],
+        note="财务三表研究视图（P0）：收入质量/资产结构/现金流分析输入；与 fundamental_values（因子输入面）互不替代"),
+    DatasetSpec(
         name="factors_registry", path="factors/registry.json", category="factors",
         merge_policy="registry_merge", always=True, duckdb_table=None,
         verifications=[],

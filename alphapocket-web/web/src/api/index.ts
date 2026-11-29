@@ -27,10 +27,12 @@ import type {
   MetricAddResponse,
   MetricRemoveResponse,
   MetricUpdateResponse,
+  NoteContent,
   Portfolio,
   QuotesResponse,
   RebalancePlan,
   RebalancePlanSummary,
+  ResearchNote,
   Run,
   Security,
   TodayPayload,
@@ -83,6 +85,7 @@ export const API_PATHS = {
   analysisNews: (aid: string) => `/v1/analysis/${aid}/news`,
   analysisNewsRefresh: (aid: string) => `/v1/analysis/${aid}/news/refresh`,
   analysisBacktest: (aid: string) => `/v1/analysis/${aid}/backtest`,
+  analysisNote: (aid: string) => `/v1/analysis/${aid}/note`,
   // 单标的手动数据拉取（组合/公司页面入口）
   dataSyncSecid: '/v1/data/sync-secid',
   // 今日结论（2026-10-26 快速获取组合操作结论页）
@@ -478,6 +481,18 @@ export async function getAnalysisNews(aid: string, limit = 10): Promise<Analysis
 /** POST /v1/analysis/{aid}/news/refresh：刷新该标的新闻（小 job，202）。 */
 export async function refreshAnalysisNews(aid: string): Promise<JobAccepted> {
   const { data } = await apiClient.post<JobAccepted>(API_PATHS.analysisNewsRefresh(aid));
+  return data;
+}
+
+/** GET /v1/analysis/{aid}/note：研究笔记（未写过 → exists=false + 空白模板）。 */
+export async function getAnalysisNote(aid: string): Promise<ResearchNote> {
+  const { data } = await apiClient.get<ResearchNote>(API_PATHS.analysisNote(aid));
+  return data;
+}
+
+/** PUT /v1/analysis/{aid}/note：写入研究笔记（upsert，七段结构）。 */
+export async function putAnalysisNote(aid: string, content: NoteContent): Promise<ResearchNote> {
+  const { data } = await apiClient.put<ResearchNote>(API_PATHS.analysisNote(aid), content);
   return data;
 }
 

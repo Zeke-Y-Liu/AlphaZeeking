@@ -1,24 +1,54 @@
 {
-  "mode": "incremental",
+  "mode": "full",
   "with_live": false,
   "domains": [],
   "changes": [
-    "ghpages"
+    "alphapocket-web/core/app/api/v1/analysis.py",
+    "alphapocket-web/core/app/models/__init__.py",
+    "alphapocket-web/core/app/services/analysis.py",
+    "alphapocket-web/core/app/services/data_sync.py",
+    "alphapocket-web/core/tests/snapshots/openapi.json",
+    "alphapocket-web/core/tests/test_analysis_api.py",
+    "alphapocket-web/core/tests/test_migrations.py",
+    "alphapocket-web/core/tests/test_models.py",
+    "alphapocket-web/core/tests/test_openapi_snapshot.py",
+    "alphapocket-web/deploy/start-local-sandbox.sh",
+    "alphapocket-web/docs/API.md",
+    "alphapocket-web/docs/MANUAL-TEST-CHECKLIST.md",
+    "alphapocket-web/docs/RUNBOOK.md",
+    "alphapocket-web/web/src/api/index.ts",
+    "alphapocket-web/web/src/api/types.ts",
+    "alphapocket-web/web/src/views/CompaniesView.vue",
+    "alphapocket-web/web/src/views/CompanyDetailView.vue",
+    "alphapocket-web/web/src/views/__tests__/CompaniesView.spec.ts",
+    "alphapocket/applib/datasets/registry.json",
+    "alphapocket/applib/datasets/specs_dim.py",
+    "alphapocket/applib/datasets/specs_factors.py",
+    "alphapocket/applib/datasets/specs_market.py",
+    "alphapocket/applib/datasource.py",
+    "alphapocket/tests/test_datasets_registry.py",
+    "alphapocket-web/core/app/models/research_note.py",
+    "alphapocket-web/core/app/services/notes.py",
+    "alphapocket-web/core/migrations/versions/0004_research_notes.py",
+    "alphapocket-web/web/src/components/ResearchNoteEditor.vue",
+    "alphapocket-web/web/src/components/__tests__/",
+    "alphapocket-web/web/src/views/__tests__/CompanyDetailView.spec.ts",
+    "alphapocket/tests/test_datasource_p0.py"
   ],
   "changes_source": "git status（工作区 + 暂存区，含未跟踪）",
   "notes": [
-    "增量模式：冒烟 4 项 + 影响命中 0 项",
-    "WARN 未映射变更（兜底仅冒烟覆盖）: ghpages"
+    "全量模式：全部 suite 项",
+    "live 项未启用（--with-live 开启）: data.r2"
   ],
-  "started_at": "2026-11-01T15:48:31+0800",
-  "duration_s": 7.2,
+  "started_at": "2026-11-29T15:11:49+0800",
+  "duration_s": 638.1,
   "items": [
     {
       "name": "core.smoke",
       "domain": "core",
       "kind": "pytest",
       "status": "pass",
-      "duration_s": 2.7,
+      "duration_s": 2.4,
       "detail": "",
       "cmd": [
         "/workspace/alphapocket-web/core/.venv/bin/python",
@@ -33,11 +63,26 @@
       ]
     },
     {
+      "name": "core.all",
+      "domain": "core",
+      "kind": "pytest",
+      "status": "pass",
+      "duration_s": 67.4,
+      "detail": "",
+      "cmd": [
+        "/workspace/alphapocket-web/core/.venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "tests/"
+      ]
+    },
+    {
       "name": "api.contract",
       "domain": "interaction-api",
       "kind": "pytest",
       "status": "pass",
-      "duration_s": 2.6,
+      "duration_s": 1.9,
       "detail": "",
       "cmd": [
         "/workspace/alphapocket-web/core/.venv/bin/python",
@@ -48,11 +93,83 @@
       ]
     },
     {
+      "name": "api.semantics",
+      "domain": "interaction-api",
+      "kind": "pytest",
+      "status": "pass",
+      "duration_s": 54.5,
+      "detail": "",
+      "cmd": [
+        "/workspace/alphapocket-web/core/.venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "tests/test_errors.py",
+        "tests/test_sync.py",
+        "tests/test_gate.py",
+        "tests/test_analysis_api.py::test_create_profile_unregistered_secid_no_sync"
+      ]
+    },
+    {
+      "name": "web.vitest",
+      "domain": "interaction-web",
+      "kind": "vitest",
+      "status": "pass",
+      "duration_s": 26.3,
+      "detail": "",
+      "cmd": [
+        "pnpm",
+        "exec",
+        "vitest",
+        "run"
+      ]
+    },
+    {
+      "name": "web.typecheck",
+      "domain": "interaction-web",
+      "kind": "typecheck",
+      "status": "pass",
+      "duration_s": 7.2,
+      "detail": "",
+      "cmd": [
+        "/workspace/alphapocket-web/core/.venv/bin/python",
+        "/workspace/alphapocket-web/deploy/regression/checks/web_typecheck.py"
+      ]
+    },
+    {
+      "name": "web.build",
+      "domain": "interaction-web",
+      "kind": "build",
+      "status": "pass",
+      "duration_s": 9.5,
+      "detail": "",
+      "cmd": [
+        "pnpm",
+        "exec",
+        "vite",
+        "build"
+      ]
+    },
+    {
+      "name": "web.e2e",
+      "domain": "interaction-e2e",
+      "kind": "e2e",
+      "status": "fail",
+      "duration_s": 8.6,
+      "detail": " |     Error Context: test-results/smoke-回归冒烟（Chrome-基线）-数据状态页：universe-与验证区渲染-chromium-retry1/error-context.md |  |   1 failed |     [chromium] › e2e/smoke.spec.ts:83:3 › 回归冒烟（Chrome 基线） › 数据状态页：universe 与验证区渲染 ────────────────── |   3 did not run",
+      "cmd": [
+        "pnpm",
+        "exec",
+        "playwright",
+        "test"
+      ]
+    },
+    {
       "name": "data.r0",
       "domain": "data",
       "kind": "pytest",
       "status": "pass",
-      "duration_s": 1.3,
+      "duration_s": 0.7,
       "detail": "",
       "cmd": [
         "/workspace/alphapocket-web/core/.venv/bin/python",
@@ -65,11 +182,57 @@
       ]
     },
     {
+      "name": "data.r1",
+      "domain": "data",
+      "kind": "script",
+      "status": "fail",
+      "duration_s": 2.2,
+      "detail": "  [FAIL] _golden_test: ERROR: IOException: IO Error: Could not set lock on file \"/workspace/alphapocket-web/var/ws/default/sandbox/data/ap.duckdb\": Conflicting lock is held  |   [FAIL] _cross_source: FAIL(NVDA.US@2026-11-27 新浪150.645 vs 腾讯150.49) |   [PASS] _calendar_check: pass(末根={A:2026-11-27, HK:2026-11-27, US:2026-11-27}·日历11732日·A:8797日+HK:1452日+US:1483日·无行情豁免21日(停牌/份额折算)) |   [FAIL] _adjust",
+      "cmd": [
+        "/workspace/alphapocket-web/core/.venv/bin/python",
+        "/workspace/alphapocket-web/deploy/regression/checks/data_r1.py"
+      ]
+    },
+    {
+      "name": "factor.units",
+      "domain": "factor",
+      "kind": "pytest",
+      "status": "pass",
+      "duration_s": 455.6,
+      "detail": "",
+      "cmd": [
+        "/workspace/alphapocket-web/core/.venv/bin/python",
+        "-m",
+        "pytest",
+        "-q",
+        "tests/test_factor_val_m7.py",
+        "tests/test_factor_gro_m7.py",
+        "tests/test_factor_qua_m7.py",
+        "tests/test_factor_mom_lowvol_m7.py",
+        "tests/test_factor_backtest.py",
+        "tests/test_macro_liquidity.py",
+        "tests/test_factor_index_trend.py",
+        "tests/test_engines_registry.py",
+        "tests/test_engines_wrap.py",
+        "tests/test_datasets_registry.py",
+        "--deselect",
+        "tests/test_factor_val_m7.py::test_val_defs_hypothesis_binding",
+        "--deselect",
+        "tests/test_factor_gro_m7.py::test_gro_defs_hypothesis_binding",
+        "--deselect",
+        "tests/test_factor_gro_m7.py::test_gro_earnings_surprise_gap_registered",
+        "--deselect",
+        "tests/test_factor_qua_m7.py::test_qua_defs_hypothesis_binding",
+        "--deselect",
+        "tests/test_factor_mom_lowvol_m7.py::test_defs_hypothesis_binding_and_direction"
+      ]
+    },
+    {
       "name": "factor.audit",
       "domain": "factor",
       "kind": "factor-audit",
       "status": "pass",
-      "duration_s": 0.7,
+      "duration_s": 0.3,
       "detail": "",
       "cmd": [
         "/workspace/alphapocket-web/core/.venv/bin/python",
@@ -78,11 +241,25 @@
         "-q",
         "tests/test_factor_completeness.py"
       ]
+    },
+    {
+      "name": "factor.golden",
+      "domain": "factor",
+      "kind": "script",
+      "status": "pass",
+      "duration_s": 0.1,
+      "detail": "",
+      "cmd": [
+        "/workspace/alphapocket-web/core/.venv/bin/python",
+        "/workspace/alphapocket-web/deploy/regression/checks/data_r1.py",
+        "--only",
+        "golden_test,pit_audit"
+      ]
     }
   ],
   "summary": {
-    "pass": 4,
-    "fail": 0,
+    "pass": 11,
+    "fail": 2,
     "skip": 0,
     "timeout": 0
   }

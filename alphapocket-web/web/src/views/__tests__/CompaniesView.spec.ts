@@ -51,6 +51,25 @@ describe('CompaniesView', () => {
     expect(w.find('[data-test="co-card"]').exists()).toBe(true);
   });
 
+  it('研究笔记评级徽章与最新 run 摘要（PE / 数据缺口）', async () => {
+    mockedList.mockResolvedValue([
+      makeProfile({ aid: 'ca_a', note_rating: 'overweight' }),
+      makeProfile({ aid: 'ca_b', note_rating: null }),
+      makeProfile({
+        aid: 'ca_c',
+        latest_run: {
+          run_uid: 'run_1', type: 'analysis', as_of: '2026-11-28', created_at: '2026-11-28T00:00:00Z',
+          summary: { oversold: false, pe_ttm: 12.01, data_status: 'gap', data_gaps: [{ dataset: 'announcements' }] },
+        } as never,
+      }),
+    ]);
+    const w = mount(CompaniesView);
+    await flushPromises();
+    const badges = w.findAll('[data-test="co-rating"]').map((b) => b.text());
+    expect(badges).toEqual(['看多', '无笔记', '无笔记']);
+    expect(w.text()).toContain('as_of 2026-11-28 · 未超卖 · PE 12.0 · 数据缺口 1');
+  });
+
   it('空列表展示占位', async () => {
     mockedList.mockResolvedValue([]);
     const w = mount(CompaniesView);

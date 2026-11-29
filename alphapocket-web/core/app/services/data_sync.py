@@ -287,7 +287,8 @@ def _prune_orphans(ctx: Ctx, universe: list[str]) -> list[str]:
 
     for rel in ("market/daily_bars.json", "market/daily_bars_raw.json",
                 "market/cross_check_tx.json", "market/adjust_ex_dates.json",
-                "factors/fundamental_values.json"):
+                "factors/fundamental_values.json", "factors/financial_statements.json",
+                "dim/valuation.json", "news/announcements.json"):
         _prune_dict(rel)
 
     dim_path = ctx.local_repo / "dim" / "security.json"

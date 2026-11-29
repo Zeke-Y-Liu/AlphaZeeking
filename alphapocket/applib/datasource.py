@@ -50,6 +50,7 @@ import logging
 import re
 import time
 from pathlib import Path
+from typing import Any
 
 from .datasets import (
     NON_SNAPSHOT_POLICIES,
@@ -1247,45 +1248,36 @@ def _announce_date(period: str) -> str:
     return (d + dt.timedelta(days=PIT_LAG_DAYS[d.month])).isoformat()
 
 
-def _fetch_market_cap(ak, universe, start: str) -> dict:
-    """总市值历史序列（P0.3 敞口报告的规模维度）。
+def _fetch_a_statement_frames(ak, sina: str) -> dict[str, Any]:
+    """新浪三表原始宽表 ``{组: DataFrame}``（组 ∈ income/balance/cashflow）。
 
-    来源：百度股市通估值（``ak.stock_zh_valuation_baidu``，indicator='总市值'，period='全部'）。
-    仅 A 股股票适用（百度估值接口覆盖 A 股；基金/港股/美股无此口径）。
-    返回 ``{secid: [[dt, 总市值(亿元)], …]}``（自 start 起）；失败标的跳过并透明告警。
+    关键科目（``_fetch_a_statements``，因子输入面）与研究视图（``_a_statements``）
+    共用同一份宽表，避免对同一标的重复请求三表。单表失败/为空 → 缺键（不抛）。
     """
-    out: dict[str, list] = {}
-    for u in universe:
+    frames: dict[str, Any] = {}
+    for sym, grp in _A_STMT_GROUP.items():
         try:
-            df = _retry(lambda u=u: ak.stock_zh_valuation_baidu(
-                symbol=u["code"], indicator="总市值", period="全部"))
-        except Exception as e:                # noqa: BLE001 - 市值缺失不阻断同步
-            print(f"  ⚠ {u['name']} {u['secid']}：总市值拉取失败（{e}），规模维度不适用")
+            df = _retry(lambda s=sym: ak.stock_financial_report_sina(stock=sina, symbol=s))
+        except Exception:                     # noqa: BLE001, S110 - 单表缺失不阻断
             continue
-        series = [[_iso(r["date"]), _num(r["value"])]
-                  for _, r in df.iterrows() if _iso(r["date"]) and _iso(r["date"]) >= start]
-        series = [x for x in series if x[1] is not None]
-        if series:
-            out[u["secid"]] = series
-            print(f"  ✓ {u['name']} {u['secid']}：总市值 {len(series)} 点（最新 {series[-1][1]:.1f} 亿）")
-        else:
-            print(f"  ⚠ {u['name']} {u['secid']}：总市值空序列，跳过")
-    return out
+        if df is not None and len(df) > 0:
+            frames[grp] = df
+    return frames
 
 
-def _fetch_a_statements(ak, sina: str) -> dict[str, dict]:
+def _fetch_a_statements(ak, sina: str, frames: dict[str, Any] | None = None) -> dict[str, dict]:
     """A 股三表关键科目（P1.2 品质因子数据底座 D5）。
 
     来源：新浪 ``ak.stock_financial_report_sina``（利润表/资产负债表/现金流量表）。
     返回 ``{period(YYYY-MM-DD): {字段…}}``；单表失败 → 该表字段缺省（透明降级，不阻断同步）。
+    ``frames`` 传入已取到的三表宽表时不再请求上游（与 ``_a_statements`` 共用）。
     """
+    if frames is None:
+        frames = _fetch_a_statement_frames(ak, sina)
     out: dict[str, dict] = {}
     for sym in ("利润表", "资产负债表", "现金流量表"):
         cols = {k: c for k, (s, c) in A_STMT_COLS.items() if s == sym}
-        try:
-            df = _retry(lambda s=sym: ak.stock_financial_report_sina(stock=sina, symbol=s))
-        except Exception:                     # noqa: BLE001, S112 - 单表缺失不阻断
-            continue
+        df = frames.get(_A_STMT_GROUP[sym])
         if df is None or len(df) == 0:
             continue
         for _, r in df.iterrows():
@@ -1307,6 +1299,244 @@ def _fetch_a_statements(ak, sina: str) -> dict[str, dict]:
         debts = [d.get(k) for k in ("short_borrow", "long_borrow", "bonds_payable", "current_mature_debt")]
         debts = [v for v in debts if v is not None]
         d["interest_debt"] = sum(debts) if debts else None
+    return out
+
+
+# ── 财务三表研究视图（P0 数据完整度：收入质量/资产结构/现金流）──────────────
+# 三市场统一为 income/balance/cashflow 三组关键科目，原币口径（不折算，分析层标注币种）。
+# A股 = 新浪宽表（列名映射，含真实「公告日期」）；港/美 = 东财长表（STD_ITEM_CODE 映射）。
+_A_STMT_GROUP = {"利润表": "income", "资产负债表": "balance", "现金流量表": "cashflow"}
+
+A_STMT_VIEW_COLS: dict[str, dict[str, str]] = {
+    "income": {
+        "revenue": "营业总收入", "cost": "营业成本", "rd_expense": "研发费用",
+        "selling_expense": "销售费用", "admin_expense": "管理费用", "finance_expense": "财务费用",
+        "op_profit": "营业利润", "pretax_profit": "利润总额", "income_tax": "所得税费用",
+        "net_profit": "净利润", "np_parent": "归属于母公司所有者的净利润",
+        "minority_profit": "少数股东损益", "eps_basic": "基本每股收益",
+    },
+    "balance": {
+        "cash": "货币资金", "tradable_fin_assets": "交易性金融资产", "ar": "应收账款", "inventory": "存货",
+        "current_assets": "流动资产合计", "goodwill": "商誉", "total_assets": "资产总计",
+        "short_borrow": "短期借款", "ap": "应付账款", "contract_liab": "合同负债",
+        "current_liab": "流动负债合计", "long_borrow": "长期借款", "bonds_payable": "应付债券",
+        "lease_liab": "租赁负债", "noncurrent_liab": "非流动负债合计", "total_liab": "负债合计",
+        "equity_parent": "归属于母公司股东权益合计", "minority_equity": "少数股东权益",
+        "equity_total": "所有者权益(或股东权益)合计",
+    },
+    "cashflow": {
+        "sales_cash": "销售商品、提供劳务收到的现金", "ocf": "经营活动产生的现金流量净额",
+        "capex": "购建固定资产、无形资产和其他长期资产所支付的现金", "icf": "投资活动产生的现金流量净额",
+        "div_interest_paid": "分配股利、利润或偿付利息所支付的现金", "fincf": "筹资活动产生的现金流量净额",
+    },
+}
+HK_STMT_VIEW_CODES: dict[str, dict[str, str]] = {
+    "income": {"revenue": "004001001", "cost": "004005001", "gross_profit": "004007999",
+               "selling_expense": "004010003", "admin_expense": "004010004", "op_profit": "004010999",
+               "pretax_profit": "004011999", "income_tax": "004012001", "net_profit": "004012999",
+               "minority_profit": "004025001", "np_parent": "004025002", "eps_basic": "004027002"},
+    "balance": {"cash": "004002010", "ar": "004002003", "inventory": "004002001",
+                "current_assets": "004002999", "total_assets": "004009999", "short_borrow": "004011010",
+                "current_liab": "004011999", "long_borrow": "004020001", "noncurrent_liab": "004020999",
+                "total_liab": "004025999", "minority_equity": "004027999", "equity_parent": "004030999",
+                "equity_total": "004036999"},
+    "cashflow": {"ocf": "003999", "icf": "005999", "net_change_cash": "010999", "fincf": "007999"},
+}
+US_STMT_VIEW_CODES: dict[str, dict[str, str]] = {
+    "income": {"revenue": "004001999", "cost": "004003999", "gross_profit": "004005999",
+               "rd_expense": "004007001", "selling_expense": "004007002", "op_profit": "004009999",
+               "pretax_profit": "004011999", "income_tax": "004013001", "net_profit": "004013999",
+               "np_parent": "004015999", "eps_basic": "004017003"},
+    "balance": {"cash": "004001001", "ar": "004001004", "inventory": "004001008",
+                "current_assets": "004001999", "total_assets": "004005999", "short_borrow": "004007007",
+                "current_liab": "004007999", "long_borrow": "004009005", "noncurrent_liab": "004009999",
+                "total_liab": "004011999", "equity_parent": "004013999", "equity_total": "004017999"},
+    "cashflow": {"da": "001002", "ocf": "003999", "capex": "005002", "icf": "005999",
+                 "div_paid": "007005", "fincf": "007999"},
+}
+
+
+def _ymd8(v) -> str | None:
+    """``YYYYMMDD`` → ``YYYY-MM-DD``（其他形态交给 ``_iso``）。"""
+    s = str(v or "").strip()
+    return f"{s[:4]}-{s[4:6]}-{s[6:8]}" if len(s) == 8 and s.isdigit() else _iso(s)
+
+
+def _stmt_record(periods: dict[str, dict], period: str) -> dict:
+    return periods.setdefault(period, {"period": period, "announce_date": None,
+                                       "income": {}, "balance": {}, "cashflow": {}})
+
+
+def statements_from_wide(frames: dict[str, Any], cols: dict[str, dict[str, str]],
+                         announce_col: str = "公告日期", ccy_col: str = "币种") -> tuple[dict, str | None]:
+    """宽表三表 → ``(periods, ccy)``（纯函数，离线可测）。
+
+    ``frames``: ``{组: DataFrame}``（行=报告期）；``cols``: ``{组: {入库字段: 上游列名}}``。
+    ``announce_col`` 可解析 → 真实公告日（PIT 口径优于「报告期+披露窗口」估计值）。
+    """
+    periods: dict[str, dict] = {}
+    ccy = None
+    for grp, cmap in cols.items():
+        df = frames.get(grp)
+        if df is None or len(df) == 0:
+            continue
+        for _, r in df.iterrows():
+            period = _ymd8(r.get("报告日"))
+            if not period:
+                continue
+            rec = _stmt_record(periods, period)
+            if rec["announce_date"] is None and announce_col:
+                rec["announce_date"] = _ymd8(r.get(announce_col))
+            if ccy is None and ccy_col and ccy_col in df.columns:
+                ccy = str(r.get(ccy_col) or "").strip() or None
+            for k, c in cmap.items():
+                if rec[grp].get(k) is None:
+                    rec[grp][k] = _num(r.get(c))
+    return periods, ccy
+
+
+def statements_from_long(group: str, df, code_map: dict[str, str],
+                         periods: dict[str, dict]) -> None:
+    """东财长表 ``(REPORT_DATE, STD_ITEM_CODE, AMOUNT)`` → 就地并入 ``periods[group]``。"""
+    inv = {code: key for key, code in code_map.items()}
+    if df is None or len(df) == 0:
+        return
+    for _, r in df.iterrows():
+        key = inv.get(str(r.get("STD_ITEM_CODE") or "").strip())
+        period = _iso(r.get("REPORT_DATE"))
+        if key is None or not period:
+            continue
+        rec = _stmt_record(periods, period)
+        if rec[group].get(key) is None:
+            rec[group][key] = _num(r.get("AMOUNT"))
+
+
+def _finish_statements(periods: dict[str, dict], *, lo: str, lag_days,
+                       ccy: str | None, source: str) -> dict:
+    """按起始期截断 + 公告日兜底 + 剔除全空期 → 数据集条目 ``{ccy, source, periods}``。"""
+    out = []
+    for p in sorted(periods):
+        rec = periods[p]
+        if p < lo or not (rec["income"] or rec["balance"] or rec["cashflow"]):
+            continue
+        if not rec["announce_date"]:
+            lag = lag_days.get(int(p[5:7]), 120) if isinstance(lag_days, dict) else lag_days
+            rec["announce_date"] = _pit_announce(p, lag)
+        out.append(rec)
+    return {"ccy": ccy, "source": source, "periods": out}
+
+
+def _a_statements(frames: dict[str, Any], fin_start_year: str) -> dict:
+    """A股三表研究视图（新浪宽表；announce_date 取真实「公告日期」）。"""
+    periods, ccy = statements_from_wide(frames, A_STMT_VIEW_COLS)
+    return _finish_statements(periods, lo=f"{fin_start_year}-01-01", lag_days=PIT_LAG_DAYS,
+                              ccy=ccy or "CNY", source="sina")
+
+
+def _fetch_hk_statements(ak, code: str, fin_start_year: str) -> dict:
+    """港股三表研究视图（东财长表「报告期」口径：年报+中报+季报）。单表失败 → 该组缺省。"""
+    periods: dict[str, dict] = {}
+    for sym, grp in _A_STMT_GROUP.items():
+        try:
+            df = _retry(lambda sym=sym: ak.stock_financial_hk_report_em(stock=code, symbol=sym,
+                                                                      indicator="报告期"))
+        except Exception as exc:              # noqa: BLE001 - 单表缺失不阻断
+            print(f"  ⚠ {code} 港股三表({sym})拉取失败：{type(exc).__name__}: {exc}")
+            continue
+        statements_from_long(grp, df, HK_STMT_VIEW_CODES[grp], periods)
+    return _finish_statements(periods, lo=f"{fin_start_year}-01-01",
+                              lag_days=FOREIGN_PIT_LAG_DAYS["HK"], ccy=None, source="em_hk")
+
+
+def _fetch_us_statements(ak, ticker: str, fin_start_year: str) -> dict:
+    """美股三表研究视图（东财长表「年报」口径；上游仅开放年报）。单表失败 → 该组缺省。"""
+    periods: dict[str, dict] = {}
+    for grp, sym in (("balance", "资产负债表"), ("income", "综合损益表"), ("cashflow", "现金流量表")):
+        try:
+            df = _retry(lambda sym=sym: ak.stock_financial_us_report_em(stock=ticker, symbol=sym,
+                                                                      indicator="年报"))
+        except Exception as exc:              # noqa: BLE001 - 单表缺失不阻断
+            print(f"  ⚠ {ticker} 美股三表({sym})拉取失败：{type(exc).__name__}: {exc}")
+            continue
+        statements_from_long(grp, df, US_STMT_VIEW_CODES[grp], periods)
+    return _finish_statements(periods, lo=f"{fin_start_year}-01-01",
+                              lag_days=FOREIGN_PIT_LAG_DAYS["US"], ccy="USD", source="em_us")
+
+
+# ── 估值数据面（P0）：百度股市通 总市值 / PE(TTM) / PB ──────────────────────
+_BAIDU_INDICATORS = {"total_mv": "总市值", "pe_ttm": "市盈率(TTM)", "pb": "市净率"}
+
+
+def _fetch_valuation(ak, universe, start: str) -> tuple[dict, dict]:
+    """百度股市通估值序列 → ``(valuation, market_cap)``。
+
+    - ``valuation``: ``{secid: {指标: [[dt, 值], …]}}``，period='全部'（全历史，供估值分位）；
+      A股股票 + 港股接入，美股不接入（接口直连不走代理，沙箱出口超时）；
+    - ``market_cap``: ``{secid: [[dt, 总市值(亿元)], …]}``，仅 A股股票、自 ``start`` 起
+      —— P0.3 敞口报告规模维度口径不变（``risk.exposure_report`` 消费方零改动）。
+    单指标失败 → 该指标缺省；三指标全缺 → 标的跳过并透明告警。
+    """
+    valuation: dict[str, dict] = {}
+    market_cap: dict[str, list] = {}
+    for u in universe:
+        is_hk = classify_secid(u["secid"]) == "HK"
+        label = u.get("name") or u["secid"]
+        fn = ak.stock_hk_valuation_baidu if is_hk else ak.stock_zh_valuation_baidu
+        series: dict[str, list] = {}
+        for key, indicator in _BAIDU_INDICATORS.items():
+            try:
+                df = _retry(lambda fn=fn, code=u["code"], i=indicator: fn(symbol=code, indicator=i,
+                                                                        period="全部"))
+            except Exception as exc:          # noqa: BLE001 - 单指标缺失不阻断
+                print(f"  ⚠ {label} {u['secid']}：{indicator} 拉取失败（{exc}），该指标缺省")
+                continue
+            pts = [[_iso(r["date"]), _num(r["value"])] for _, r in df.iterrows() if _iso(r["date"])]
+            pts = [x for x in pts if x[1] is not None]
+            if pts:
+                series[key] = pts
+        if not series:
+            print(f"  ⚠ {label} {u['secid']}：估值序列全缺，跳过")
+            continue
+        valuation[u["secid"]] = series
+        pe_pb = f"PE/PB {len(series.get('pe_ttm', []))}/{len(series.get('pb', []))} 点"
+        if not is_hk and series.get("total_mv"):
+            mv = [x for x in series["total_mv"] if x[0] >= start]
+            if mv:
+                market_cap[u["secid"]] = mv
+                print(f"  ✓ {label} {u['secid']}：总市值 {len(mv)} 点（最新 {mv[-1][1]:.1f} 亿） · {pe_pb}")
+            else:
+                print(f"  ⚠ {label} {u['secid']}：总市值空序列，跳过")
+        else:
+            print(f"  ✓ {label} {u['secid']}：港股估值 {pe_pb}"
+                  + ("" if series.get("total_mv") else "（总市值缺省）"))
+    return valuation, market_cap
+
+
+# ── 公司公告（P0）：东财个股公告（仅 A 股）──────────────────────────────────
+def _fetch_announcements(ak, stocks, *, days: int = 180, limit: int = 60,
+                         today: str | None = None) -> dict:
+    """个股公告数据集 ``{secid: [{dt, title, type, url}]}``（近 ``days`` 日、最新 ``limit`` 条）。
+
+    东财 ``stock_individual_notice_report`` 仅覆盖 A 股（港/美代码返回空表）；单标的失败跳过
+    （增量 ``fill_missing`` 用旧值兜底）。
+    """
+    end = dt.date.fromisoformat(today) if today else dt.date.today()
+    begin, end_s = (end - dt.timedelta(days=days)).strftime("%Y%m%d"), end.strftime("%Y%m%d")
+    out: dict[str, list] = {}
+    for u in stocks:
+        try:
+            df = _retry(lambda u=u: ak.stock_individual_notice_report(
+                security=u["code"], begin_date=begin, end_date=end_s))
+        except Exception as e:                # noqa: BLE001 - 单标的失败不阻断整批
+            print(f"  ⚠ {u['secid']} 公告拉取失败：{e}")
+            continue
+        recs = [{"dt": _iso(r.get("公告日期")), "title": str(r.get("公告标题") or "").strip(),
+                 "type": str(r.get("公告类型") or "").strip(), "url": str(r.get("网址") or "").strip()}
+                for _, r in (df.iterrows() if df is not None else ())]
+        recs = sorted((r for r in recs if r["title"]), key=lambda x: x["dt"] or "", reverse=True)
+        if recs:
+            out[u["secid"]] = recs[:limit]
+    print(f"  ✓ 公司公告：{len(out)}/{len(stocks)} 只（近 {days} 日·各至多 {limit} 条）")
     return out
 
 
@@ -1483,6 +1713,11 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
                           "东财对部分银行/保险类美股未收录主要指标（上游返回空）→ 该类标的财务因子不适用（价格类照常）"},
                 "market_cap": "总市值（P0.3 敞口报告规模维度）：百度股市通估值 stock_zh_valuation_baidu"
                               "（indicator='总市值'，period='全部'，单位亿元），仅 A 股股票适用",
+                "financial_statements": "三表研究视图（P0）：A股 新浪三表宽表（真实公告日）；港股 东财长表「报告期」；"
+                                        "美股 东财长表「年报」；统一 income/balance/cashflow 关键科目，原币口径不折算",
+                "valuation": "估值序列（P0）：百度股市通 总市值/市盈率(TTM)/市净率（period='全部'），"
+                             "A股股票+港股；美股接口直连不走代理未接入（由引擎A PIT pe_ttm/pb 覆盖）",
+                "announcements": "公司公告（P0）：东财个股公告（仅 A 股），近 180 日、各至多 60 条",
                 "carry_hk_us": "港美息差（H-0006）= HIBOR 1M − 美联储目标利率（百分点）：越低（越负）"
                                "→ 美元资产相对港元资产利差越阔 → 套息外流压力越大；按 as_of 前向填充",
                 "peg_pressure": "弱方兑换保证压力（H-0006）= (USDHKD − 7.75)/0.10：0=强方保证，1=弱方保证；"
@@ -1512,6 +1747,9 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
 
     # ── ② A股股票：行情(qfq/raw) + 交叉源(腾讯) + 财务 + 分红（CN4 已知 + 用户注册标的）──
     bars_qfq, bars_raw, cross_tx, fundamentals = {}, {}, {}, {}
+    statements: dict[str, dict] = {}        # 三表研究视图（P0；A股/港股/美股三市场）
+    valuation: dict[str, dict] = {}         # 估值序列（P0；A股/港股）
+    announcements: dict[str, list] = {}     # 公司公告（P0；A股）
     universe_failed: list[str] = []          # 上游整体失败（0 根 K 线）的标的：不入库、透明登记
     for u in a_stocks:
         s0 = _start_for(u["secid"])       # T0.3：增量时自次日；否则 = start（默认不变）
@@ -1537,7 +1775,9 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
         cross_tx[u["secid"]] = [{"dt": _iso(r["date"]), "close": _num(r["close"])} for _, r in tx.iterrows()]
 
         fin = _retry(lambda: ak.stock_financial_analysis_indicator(symbol=u["code"], start_year=fin_start_year))  # noqa: B023 - 当轮立即消费
-        stmts = _fetch_a_statements(ak, u["sina"])     # P1.2/D5：三表关键科目（按报告期并入）
+        frames = _fetch_a_statement_frames(ak, u["sina"])     # 三表宽表：关键科目与研究视图共用
+        stmts = _fetch_a_statements(ak, u["sina"], frames)   # P1.2/D5：三表关键科目（按报告期并入）
+        statements[u["secid"]] = _a_statements(frames, fin_start_year)   # P0：三表研究视图（真实公告日）
         reports = []
         for _, r in fin.iterrows():
             period = _iso(r["日期"])
@@ -1554,7 +1794,8 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
         fundamentals[u["secid"]] = {"reports": sorted(reports, key=lambda x: x["period"]),
                                     "dividends": sorted(dividends, key=lambda x: x["ex_date"])}
         print(f"  ✓ {u['name']} {u['secid']}：bars={len(recs)} raw={len(bars_raw[u['secid']])} "
-              f"tx={len(cross_tx[u['secid']])} 报告期={len(reports)} 三表期={len(stmts)} 分红={len(dividends)}")
+              f"tx={len(cross_tx[u['secid']])} 报告期={len(reports)} 三表期={len(stmts)} 分红={len(dividends)}"
+              f" 三表视图期={len(statements[u['secid']]['periods'])}")
 
     # ── ②' 基金标的（MULTI5 已知 + 用户注册 ETF/LOF）：新浪 fund_etf_hist_sina + 腾讯交叉源 ──
     tq8 = (dt.date.today() - dt.timedelta(days=120)).isoformat().replace("-", "")
@@ -1627,6 +1868,7 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
         # 财务/分红（东财）：补齐引擎 A 估值/质量/成长/红利因子（币种归一 → HKD）
         reports, dividends = _fetch_hk_financials(ak, u["code"], fx, fin_start_year)
         fundamentals[u["secid"]] = {"reports": reports, "dividends": dividends}
+        statements[u["secid"]] = _fetch_hk_statements(ak, u["code"], fin_start_year)   # P0：三表研究视图
         print(f"  ✓ {u['name']} {u['secid']}：hk bars={len(recs)} raw={len(bars_raw[u['secid']])} "
               f"tx_cross={len(cross_tx[u['secid']])} 除息日={len(adjust_ex_dates.get(u['secid'], []))} "
               f"报告期={len(reports)} 分红={len(dividends)}")
@@ -1641,6 +1883,7 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
         s0 = _start_for(u["secid"])
         # 财务（东财）：补齐引擎 A 估值/质量/成长因子（美股无公开分红接口 → 红利因子不适用）
         us_reports, us_dividends = _fetch_us_financials(ak, u["code"], fx, fin_start_year)
+        us_stmts = _fetch_us_statements(ak, u["code"], fin_start_year)   # P0：三表研究视图（年报）
         raw = _retry(lambda u=u: ak.stock_us_daily(symbol=u["code"], adjust=""))
         us_rows = [r for _, r in raw.iterrows()
                    if _iso(r["date"]) and _iso(r["date"]) >= s0]
@@ -1673,6 +1916,7 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
                     prev_f = c
                 bars_qfq[u["secid"]] = recs_fallback
                 fundamentals[u["secid"]] = {"reports": us_reports, "dividends": us_dividends}
+                statements[u["secid"]] = us_stmts
                 print(f"  ✓ {u['name']} {u['secid']}：us bars={len(recs_fallback)}(sina raw 降级) "
                       f"raw={len(sina_raw)} tx_cross=0 报告期={len(us_reports)}")
                 continue
@@ -1693,6 +1937,7 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
             prev = c
         bars_qfq[u["secid"]] = recs
         fundamentals[u["secid"]] = {"reports": us_reports, "dividends": us_dividends}
+        statements[u["secid"]] = us_stmts
         print(f"  ✓ {u['name']} {u['secid']}：us bars={len(recs)}(tx:{tx_sym}) raw={len(sina_raw)}(sina) "
               f"tx_cross={len(cross_tx[u['secid']])} 除息日={len(ex_dates_us)} 报告期={len(us_reports)}")
 
@@ -1703,6 +1948,9 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
     stock_news = _fetch_stock_news(ak, a_stocks + hk_stocks + us_stocks)
     # 引擎D 指数趋势数据面（2026-10-26）：与持仓 universe 无关，恒拉取（spec always=True）
     index_bars = fetch_index_bars(ak, start)
+    # 估值序列（A股/港股；总市值口径沿用 → risk.exposure_report）与公司公告（A股）
+    valuation, market_cap = _fetch_valuation(ak, a_stocks + hk_stocks, start)
+    announcements = _fetch_announcements(ak, a_stocks, today=today)
     # 人工确认豁免（见 _KNOWN_EX_DATES）：bootstrap 会整体重建 repo，仅靠增量 set_union
     # 无法保住上游缺失的公司行动日 → 每次拉取后强制并入。判定用 requested 而非 bars_qfq：
     # 本标的双源同时拉取失败时 bars_qfq 无键，但豁免仍须保留给后续增量使用。
@@ -1729,6 +1977,13 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
                                   merge_base.get("stock_news"), stock_news)
         index_bars = apply_policy(get_spec("index_bars"),
                                   merge_base.get("index_bars"), index_bars)
+        # P0 数据完整度：三表研究视图 / 估值 / 公告（单标的失败 → 旧值兜底）
+        statements = apply_policy(get_spec("financial_statements"),
+                                  merge_base.get("financial_statements"), statements)
+        valuation = apply_policy(get_spec("valuation"), merge_base.get("valuation"), valuation)
+        market_cap = apply_policy(get_spec("market_cap"), merge_base.get("market_cap"), market_cap)
+        announcements = apply_policy(get_spec("announcements"),
+                                     merge_base.get("announcements"), announcements)
 
     _reg("dwd_daily_bar",
          {"start": start, "end": today, "note": "A股/港股 qfq 前复权；美股 腾讯序列（raw 口径，新浪美股qfq部分标的存在噪声，弃用）；ETF/LOF 无复权接口（raw）"}, bars_qfq, "market/daily_bars.json")
@@ -1750,6 +2005,25 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
                   "A股三表科目（D5/P1.2）：revenue/net_profit/total_assets/total_liab/ocf/capex 按报告期并入，"
                   "PIT 同 report 时点（报告期+披露窗口），供品质族 qua_leverage/qua_accrual/qua_fcf"},
          fundamentals, "factors/fundamental_values.json")
+    if statements:
+        # P0 财务三表研究视图：三市场统一 income/balance/cashflow 关键科目（原币口径不折算）
+        _reg("financial_statements",
+             {"start_year": fin_start_year,
+              "note": "A股=新浪三表宽表（announce_date 取真实「公告日期」）；港股=东财长表「报告期」"
+                      "(年报+中报+季报)；美股=东财长表「年报」；金额为上游原币口径（ccy 字段），未折算"},
+             statements, "factors/financial_statements.json")
+    if valuation:
+        # P0 估值数据面：总市值(亿元)/PE(TTM)/PB 全历史（period='全部'），供估值分位
+        _reg("valuation",
+             {"period": "全部", "indicators": sorted(_BAIDU_INDICATORS.values()),
+              "note": "百度股市通：A股股票+港股（美股接口直连不走代理，未接入）；"
+                      "总市值单位亿元；单指标失败该指标缺省"},
+             valuation, "dim/valuation.json")
+    if announcements:
+        # P0 公司公告：仅 A 股（东财个股公告），近 180 日、各至多 60 条
+        _reg("announcements",
+             {"days": 180, "limit": 60, "note": "东财个股公告（A股）；港/美无公开个股公告接口，不登记"},
+             announcements, "news/announcements.json")
     if industry_index:
         # 单公司分析「行业趋势」模块的数据面：板块指数动量 + 成交额趋势（表达行业现状）
         _reg("industry_index",
@@ -1803,11 +2077,7 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
          {"source": ggt_source}, {"codes": ggt_codes, "source": ggt_source,
                                   "count": len(ggt_codes)}, "market/ggt_components.json")
 
-    # 总市值（P0.3 敞口报告规模维度；仅 A 股股票适用）
-    market_cap = _fetch_market_cap(ak, a_stocks, start)
-    if merge_base is not None:            # 增量合并：拉取失败的标的携带旧序列（fill_missing）
-        market_cap = apply_policy(get_spec("market_cap"),
-                                  merge_base.get("market_cap"), market_cap)
+    # 总市值（P0.3 敞口报告规模维度；仅 A 股股票适用）——由上方 _fetch_valuation 同批取回
     if market_cap:
         _reg("dim_market_cap",
              {"start": start, "unit": "亿元",

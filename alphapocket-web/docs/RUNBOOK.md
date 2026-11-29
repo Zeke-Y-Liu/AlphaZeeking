@@ -100,6 +100,12 @@ redis-cli DEL ap:sync:upstream_circuit
 
 - 适配层为单点：`alphapocket/applib/datasource.py`；数据源主/交叉/对账/降级关系已
   声明化（见 §3.1），上游改版只需改对应 spec 声明 + interface 实现函数。
+- **akshare 必须锁 `1.19.1`**（`start-local-sandbox.sh` 已锁）：`datasource.py` 全部接口按
+  1.19.x 编写。1.20.70 起 `stock_zh_a_daily / stock_hk_daily / stock_us_daily /
+  tool_trade_date_hist_sina` 等已从顶层命名空间移除，且 `stock_financial_report_sina /
+  stock_financial_us_report_em` 关键字参数改名——不锁版本会整链路静默失效
+  （三表/美股财务被 `except` 吞掉，只表现为「数据缺失」）。升级前先跑接口对拍：
+  `ak.*` 调用的存在性与关键字参数 vs `inspect.signature`。
 
 ### 3.1 数据源路由（T-R11 声明式）
 
@@ -116,6 +122,9 @@ DatasetSpec），每个数据集的 `sources[]` 按 `primary / cross / reconcile
 | 港股通 | 雪球在线 | — | — | ggt_static 快照（`GGT_SNAPSHOT_DATE`） |
 | Fed 利率 | ak.macro_bank_usa_interest_rate | — | — | 今值缺失→前值兜底 |
 | 宏观各指标 | `_MACRO_META` 逐条 source | — | — | 逐指标 error 登记不阻断 |
+| 财务三表研究视图（P0） | A股 新浪三表宽表（真实公告日）· 港股 东财长表「报告期」· 美股 东财长表「年报」 | — | — | 单表失败 → 该组缺省；旧值 fill_missing 兜底 |
+| 估值序列（P0） | 百度股市通 总市值/PE(TTM)/PB（A股股票 + 港股） | — | — | 美股未接入（接口直连不走代理）→ 分析层由 EPS/BPS 推导；单指标失败缺省 |
+| 公司公告（P0） | 东财 stock_individual_notice_report（仅 A 股，近 180 日） | — | — | 港/美股无接口 → `unsupported` 透明声明；单标的失败旧值兜底 |
 
 - `provenance.json` 的 `sources[]`（dataset/interface/upstream/params/file/sha256/bytes
   七键）由 `_reg` 从 spec 声明解析登记；未注册数据集走手工参数（WARNING 透明降级，不阻断）。

@@ -23,6 +23,7 @@ EXPECTED_TABLES = {
     "exec_orders",
     "audit_log",
     "analysis_profiles",
+    "research_notes",
 }
 
 

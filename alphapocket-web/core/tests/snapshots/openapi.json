@@ -168,6 +168,91 @@
         "title": "CancelIn",
         "type": "object"
       },
+      "Catalyst": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "event": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Event",
+            "type": "string"
+          },
+          "impact": {
+            "default": "medium",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Impact",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event"
+        ],
+        "title": "Catalyst",
+        "type": "object"
+      },
+      "Conclusion": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "horizon": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon"
+          },
+          "rating": {
+            "enum": [
+              "overweight",
+              "neutral",
+              "underweight"
+            ],
+            "title": "Rating",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rating"
+        ],
+        "title": "Conclusion",
+        "type": "object"
+      },
       "ConfirmIn": {
         "description": "确认入参：``ack_discipline`` 必须显式为 true（§7 不变量 2）。",
         "properties": {
@@ -178,6 +263,70 @@
           }
         },
         "title": "ConfirmIn",
+        "type": "object"
+      },
+      "Evidence": {
+        "description": "证据：须能回溯出处（财报/公告/调研/行情/研报）；``thesis_id`` 挂到论点形成证据链。",
+        "properties": {
+          "ref": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "text": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "thesis_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thesis Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Evidence",
         "type": "object"
       },
       "ExecCreateIn": {
@@ -448,6 +597,62 @@
           "patch"
         ],
         "title": "MetricUpdateIn",
+        "type": "object"
+      },
+      "NoteContent": {
+        "description": "研究笔记模板（七段固定）：结论 / 论点 / 证据 / 估值 / 催化 / 风险 / 跟踪项。",
+        "properties": {
+          "catalysts": {
+            "items": {
+              "$ref": "#/components/schemas/Catalyst"
+            },
+            "maxItems": 30,
+            "title": "Catalysts",
+            "type": "array"
+          },
+          "conclusion": {
+            "$ref": "#/components/schemas/Conclusion"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "maxItems": 100,
+            "title": "Evidence",
+            "type": "array"
+          },
+          "risks": {
+            "items": {
+              "$ref": "#/components/schemas/Risk"
+            },
+            "maxItems": 30,
+            "title": "Risks",
+            "type": "array"
+          },
+          "thesis": {
+            "items": {
+              "$ref": "#/components/schemas/Thesis"
+            },
+            "maxItems": 30,
+            "title": "Thesis",
+            "type": "array"
+          },
+          "tracking": {
+            "items": {
+              "$ref": "#/components/schemas/Tracking"
+            },
+            "maxItems": 30,
+            "title": "Tracking",
+            "type": "array"
+          },
+          "valuation": {
+            "$ref": "#/components/schemas/Valuation"
+          }
+        },
+        "required": [
+          "conclusion"
+        ],
+        "title": "NoteContent",
         "type": "object"
       },
       "PortfolioCreate": {
@@ -857,6 +1062,43 @@
         "title": "RegisterIn",
         "type": "object"
       },
+      "Risk": {
+        "properties": {
+          "monitor": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monitor"
+          },
+          "severity": {
+            "default": "medium",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Risk",
+        "type": "object"
+      },
       "SecurityOut": {
         "description": "标的响应体（securities 表可见字段）。",
         "properties": {
@@ -1006,6 +1248,49 @@
         "title": "SyncSecidIn",
         "type": "object"
       },
+      "Thesis": {
+        "description": "投资论点：可被证伪的一句话陈述；``status`` 随复盘流转。",
+        "properties": {
+          "id": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "default": "tracking",
+            "enum": [
+              "tracking",
+              "confirmed",
+              "broken"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "weight": {
+            "default": "medium",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Weight",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "Thesis",
+        "type": "object"
+      },
       "TokenOut": {
         "properties": {
           "access": {
@@ -1036,6 +1321,58 @@
           "user"
         ],
         "title": "TokenOut",
+        "type": "object"
+      },
+      "Tracking": {
+        "description": "跟踪项：指标 + 目标/阈值 + 当前值 + 下次复核日。",
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "metric": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Metric",
+            "type": "string"
+          },
+          "next_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Date"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "metric"
+        ],
+        "title": "Tracking",
         "type": "object"
       },
       "UserOut": {
@@ -1100,6 +1437,82 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "Valuation": {
+        "description": "估值锚：方法 + 关键假设 + 合理区间；``upside_pct`` 为相对现价上行空间（%）。",
+        "properties": {
+          "assumptions": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assumptions"
+          },
+          "fair_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fair High"
+          },
+          "fair_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fair Low"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "upside_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upside Pct"
+          }
+        },
+        "title": "Valuation",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -1144,7 +1557,7 @@
     },
     "/api/v1/analysis": {
       "get": {
-        "description": "分析档案列表（默认仅 active）；附最近一次 run 摘要。",
+        "description": "分析档案列表（默认仅 active）；附最近一次 run 摘要与研究笔记评级。",
         "operationId": "list_analyses_api_v1_analysis_get",
         "parameters": [
           {
@@ -1520,6 +1933,104 @@
           }
         },
         "summary": "Refresh News",
+        "tags": [
+          "analysis"
+        ]
+      }
+    },
+    "/api/v1/analysis/{aid}/note": {
+      "get": {
+        "description": "研究笔记；未写过 → ``exists=false`` 且 ``content`` 为空白模板（归档档案仍可读）。",
+        "operationId": "get_note_api_v1_analysis__aid__note_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "title": "Aid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Note Api V1 Analysis  Aid  Note Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Note",
+        "tags": [
+          "analysis"
+        ]
+      },
+      "put": {
+        "description": "写入研究笔记（upsert：一个档案一份笔记；写审计）。",
+        "operationId": "put_note_api_v1_analysis__aid__note_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "title": "Aid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Note Api V1 Analysis  Aid  Note Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Note",
         "tags": [
           "analysis"
         ]

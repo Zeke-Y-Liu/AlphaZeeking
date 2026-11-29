@@ -12,6 +12,7 @@ from app.models import (
     Portfolio,
     Position,
     RebalancePlan,
+    ResearchNote,
     Run,
     Security,
     User,
@@ -30,12 +31,13 @@ EXPECTED_TABLES = {
     "exec_orders",
     "audit_log",
     "analysis_profiles",
+    "research_notes",
 }
 
 MODELS = [
     User, Security, Portfolio, Position, Job,
     Run, VerifyResult, RebalancePlan, ExecOrder, AuditLog,
-    AnalysisProfile,
+    AnalysisProfile, ResearchNote,
 ]
 
 

@@ -188,6 +188,59 @@ review 端点额外携带 `data_risk`（数据门禁不阻断评估；未全绿�
 状态机：`draft → confirmed → executed`，或 `draft/confirmed → cancelled`；每次跃迁写审计时间线。
 本模块只做换算与状态/审计写入，**无券商/交易外发请求**（§7 不变量 1）。
 
+### 4.8 单公司分析（M10；P0 数据完整度 + 研究笔记）
+
+档案 = 一个 secid 的分析入口，创建时同步建「影子组合」`shadow_{aid}`（单标的 100% 权重），
+回测/评估/调仓复用组合链路；删除档案 → 软删 + 影子组合级联归档。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/analysis?include_archived=` | 档案列表（默认仅 active；附最近一次 run 摘要与 `note_rating` 研究笔记评级） |
+| POST | `/api/v1/analysis` | `{secid, aid?, name?, note?, modules?}` → `201`（标的存在性校验 + 自动影子组合 + 触发一次增量同步） |
+| GET / PUT / DELETE | `/api/v1/analysis/{aid}` | 详情 / 更新（name/note/modules）/ 软删 |
+| POST | `/api/v1/analysis/{aid}/run` | `202` job（`type="analysis"`）→ 产物 `analysis_report.json` |
+| GET | `/api/v1/analysis/{aid}/news?limit=` | 最近消息（直读 `news/stock_news.json`） |
+| POST | `/api/v1/analysis/{aid}/news/refresh` | 刷新该标的新闻（小 job） |
+| POST | `/api/v1/analysis/{aid}/backtest` | 影子组合回测（复用 `/portfolios/{pid}/backtest`，门禁一致） |
+| GET | `/api/v1/analysis/{aid}/note` | 研究笔记；未写过 → `exists=false` 且 `content` 为空白模板（归档档案仍可读） |
+| PUT | `/api/v1/analysis/{aid}/note` | 写入研究笔记（upsert，一个档案一份；归档档案 `404`） |
+
+**分析模块**（`modules` 开关，默认全开；任一模块数据缺失 → `available=false` + `note`，不使 job 失败）：
+
+| 模块 | 数据面 | 产出 |
+| --- | --- | --- |
+| `fundamental` 基本面 | `factors/fundamental_values.json` | 近 4 期 ROE / 营收同比 / 净利同比 / 利润率 / EPS |
+| `industry` 行业趋势 | `industry/industry_index.json` | 行业 20/60 日收益、成交额趋势、个股相对行业 |
+| `technical` 短线超卖 | `market/daily_bars.json` | RSI(14) / KDJ / 回撤 → 超卖判定 |
+| `news` 最新消息 | `news/stock_news.json` | 最近 10 条 |
+| `statements` 财务三表（P0） | `factors/financial_statements.json` | 近 8 期 income/balance/cashflow 关键科目 + 比率（同比/毛利率/资产负债率/OCF÷净利/FCF）+ TTM |
+| `valuation` 估值（P0） | `dim/valuation.json` | PE(TTM) / PB / 总市值 + 历史分位（全历史 / 近五年）；无序列 → 由 EPS_TTM/BPS 推导（`source="derived"`） |
+| `announcements` 公告（P0） | `news/announcements.json` | 最近 20 条（仅 A 股接入；港/美股 `reason="unsupported"`） |
+
+**数据缺失检测**（`analysis_report.json → data_coverage`，始终执行）：逐数据面给出
+`ok / degraded / stale / missing / unsupported` 与时点，并汇总为 `gaps` 清单写入
+`runs.summary.data_gaps`（`data_status = ok | gap`）。数据面：`daily_bars / fundamentals /
+financial_statements / valuation / announcements / industry_index / stock_news`。
+`degraded` = 有数据但口径受限（美股三表仅年报、估值靠推导）；`unsupported` = 该市场无公开接口
+（结构性缺失，透明声明而非静默）。
+
+**研究笔记**（七段模板，`NoteContent`）：
+
+```json
+{
+  "conclusion": {"rating": "overweight|neutral|underweight", "horizon": "6-12m", "summary": "一句话结论", "as_of": "2026-11-29"},
+  "thesis":     [{"id": "t1", "text": "可被证伪的论点", "weight": "high|medium|low", "status": "tracking|confirmed|broken"}],
+  "evidence":   [{"text": "证据", "thesis_id": "t1", "source": "财报|公告|调研|行情|研报", "ref": "2026Q3 季报", "url": null}],
+  "valuation":  {"method": "PE", "assumptions": "关键假设", "fair_low": 12.0, "fair_high": 15.0, "upside_pct": 18.5, "note": null},
+  "catalysts":  [{"event": "事件", "date": "2027-03-31", "impact": "high|medium|low"}],
+  "risks":      [{"text": "风险", "severity": "medium", "monitor": "跟踪指标"}],
+  "tracking":   [{"metric": "指标", "target": "≥60%", "current": "62%", "next_date": "2027-01-15"}]
+}
+```
+
+校验（`422 VALIDATION_ERROR`）：评级枚举、证据 `thesis_id` 必须引用已存在论点、`fair_low ≤ fair_high`、
+论点 `id` 非空。写入落审计 `entity="research_note"`（action `create` / `update`）。
+
 ## 5. curl 示例
 
 ```bash

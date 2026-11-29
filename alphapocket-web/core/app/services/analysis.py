@@ -5,10 +5,13 @@
 1. **影子组合**：档案创建时自动建 ``shadow_{aid}``（单标的 100% 权重，``strategy``
    标记 ``kind="analysis_shadow"``）。回测/评估/调仓复用现有组合链路，本域不另建
    计算管道；删除档案 → 档案软删 + 影子组合级联归档。
-2. **分析 job**（``type="analysis"``）：读 ``sandbox/repo`` 的四份数据面——
+2. **分析 job**（``type="analysis"``）：读 ``sandbox/repo`` 的数据面——
    ``factors/fundamental_values.json``（基本面）、``industry/industry_index.json``
    （行业趋势/行业现状）、``market/daily_bars.json`` + ``applib.technical``（短线超卖）、
-   ``news/stock_news.json``（最新消息）→ 写 artifact + ``runs(type="analysis")``。
+   ``news/stock_news.json``（最新消息）、``factors/financial_statements.json``（财务三表）、
+   ``dim/valuation.json``（估值）、``news/announcements.json``（公告）→ 写 artifact +
+   ``runs(type="analysis")``；并附 ``data_coverage``（数据缺失检测：逐数据面给出
+   ok / degraded / stale / missing / unsupported）。
 3. **降级**：任一模块数据缺失 → 该模块 ``available=false`` + ``note``，绝不使 job 失败
    （与 review 的 data_risk 提示同款思路）。
 """
@@ -43,8 +46,15 @@ AUDIT_ACTOR = "system"
 SHADOW_KIND = "analysis_shadow"
 DEFAULT_MODULES: dict[str, bool] = {
     "fundamental": True, "industry": True, "technical": True, "news": True,
+    "statements": True, "valuation": True, "announcements": True,
 }
 NEWS_LIMIT = 10
+ANNOUNCE_LIMIT = 20
+STMT_PERIODS = 8
+# 数据缺失检测：各数据面「最新时点」落后 as_of 超过该天数 → stale
+STALE_DAYS = {"daily_bars": 7, "fundamentals": 200, "announcements": 365}
+# 基金类品种：无财务三表 / PE·PB 口径不适用 → coverage 标 unsupported 而非 missing
+FUND_ASSET_TYPES = {"ETF", "LOF", "FUND"}
 
 _AID_AUTO_RE = re.compile(r"^ca_(\d+)$")
 
@@ -90,7 +100,8 @@ def get_or_404(db: Session, aid: str, *, include_archived: bool = True) -> Analy
     return profile
 
 
-def to_out(profile: AnalysisProfile, *, latest_run: dict[str, Any] | None = None) -> dict[str, Any]:
+def to_out(profile: AnalysisProfile, *, latest_run: dict[str, Any] | None = None,
+           note_rating: str | None = None) -> dict[str, Any]:
     return {
         "id": profile.id,
         "aid": profile.aid,
@@ -100,6 +111,7 @@ def to_out(profile: AnalysisProfile, *, latest_run: dict[str, Any] | None = None
         "modules": profile.modules or {},
         "status": profile.status,
         "shadow_pid": shadow_pid(profile.aid),
+        "note_rating": note_rating,
         "created_at": profile.created_at,
         "updated_at": profile.updated_at,
         "latest_run": latest_run,
@@ -361,6 +373,261 @@ def _news(repo: Path, security: Security, limit: int = NEWS_LIMIT) -> dict[str, 
     return {"available": True, "items": items[:limit], "count": len(items)}
 
 
+# ── P0 数据完整度：财务三表 / 估值 / 公告 + 数据缺失检测 ─────────────────
+
+def _div(num: Any, den: Any) -> float | None:
+    try:
+        return round(float(num) / float(den), 4)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
+def _growth(cur: Any, prev: Any) -> float | None:
+    return _div(_sub(cur, prev), prev)
+
+
+def _sub(a: Any, b: Any) -> Any:
+    return a - b if (a is not None and b is not None) else None
+
+
+def _stmt_np(inc: dict[str, Any]) -> Any:
+    return inc.get("np_parent") if inc.get("np_parent") is not None else inc.get("net_profit")
+
+
+def _stmt_ratios(p: dict[str, Any], prev: dict[str, Any] | None) -> dict[str, Any]:
+    """单期比率（累计口径；``prev`` = 上年同期 → 同比）。缺失科目 → None，不臆造。"""
+    inc, bal, cf = p["income"], p["balance"], p["cashflow"]
+    rev, np_ = inc.get("revenue"), _stmt_np(inc)
+    ocf, capex = cf.get("ocf"), cf.get("capex")
+    if capex is not None:                       # 美股上游以负数表示流出 → 统一为正
+        capex = abs(capex)
+    prev_inc = (prev or {}).get("income") or {}
+    equity = bal.get("equity_parent") if bal.get("equity_parent") is not None else bal.get("equity_total")
+    return {
+        "rev_yoy": _growth(rev, prev_inc.get("revenue")),
+        "np_yoy": _growth(np_, _stmt_np(prev_inc)),
+        "gross_margin": _div(_sub(rev, inc.get("cost")), rev),
+        "op_margin": _div(inc.get("op_profit"), rev),
+        "net_margin": _div(np_, rev),
+        "rd_ratio": _div(inc.get("rd_expense"), rev),
+        "debt_ratio": _div(bal.get("total_liab"), bal.get("total_assets")),
+        "current_ratio": _div(bal.get("current_assets"), bal.get("current_liab")),
+        "ar_to_rev": _div(bal.get("ar"), rev),
+        "goodwill_to_equity": _div(bal.get("goodwill"), equity),
+        "cash_to_assets": _div(bal.get("cash"), bal.get("total_assets")),
+        "ocf_to_np": _div(ocf, np_),
+        "fcf": _sub(ocf, capex),
+        "capex_to_ocf": _div(capex, ocf),
+    }
+
+
+def _stmt_ttm(periods: list[dict[str, Any]]) -> dict[str, Any]:
+    """TTM（利润表/现金流累计口径）：最近年报 + 最新期 − 上年同期；最新期即年报 → 直接取。"""
+    last = periods[-1]
+    annual = last if last["period"][5:] == "12-31" else next(
+        (p for p in reversed(periods) if p["period"][5:] == "12-31"), None)
+    if annual is None:
+        return {}
+    if annual is last:
+        base, cur, prev = None, last, None
+    else:
+        y = int(last["period"][:4])
+        cur = last
+        prev = next((p for p in periods if p["period"] == f"{y - 1}-{last['period'][5:]}"), None)
+        base = annual
+        if prev is None:
+            return {}
+    out = {}
+    for key, grp, field in (("revenue", "income", "revenue"), ("np_parent", "income", None),
+                            ("ocf", "cashflow", "ocf")):
+        v = _stmt_np(cur["income"]) if field is None else cur[grp].get(field)
+        if base is not None:
+            b = _stmt_np(base["income"]) if field is None else base[grp].get(field)
+            pv = _stmt_np(prev["income"]) if field is None else prev[grp].get(field)
+            v = _sub(_add(v, b), pv)
+        if v is not None:
+            out[key] = v
+    out["as_of_period"] = cur["period"]
+    return out
+
+
+def _add(a: Any, b: Any) -> Any:
+    return a + b if (a is not None and b is not None) else None
+
+
+def _statements(repo: Path, secid: str, as_of: str) -> dict[str, Any]:
+    """财务三表研究视图（``factors/financial_statements.json``）：近 N 期 + 比率 + TTM。"""
+    entry = _load_json(repo / "factors" / "financial_statements.json", {}).get(secid) or {}
+    periods = [p for p in (entry.get("periods") or [])
+               if (p.get("announce_date") or "") <= as_of]
+    periods.sort(key=lambda p: p.get("period") or "")
+    if not periods:
+        return {"available": False, "note": "无三表数据（未同步或该标的无财务报表，如 ETF/基金）"}
+    by_period = {p["period"]: p for p in periods}
+    rows = []
+    for p in periods[-STMT_PERIODS:]:
+        y = int(p["period"][:4])
+        prev = by_period.get(f"{y - 1}{p['period'][4:]}")
+        rows.append({
+            "period": p["period"], "announce_date": p.get("announce_date"),
+            "income": {k: v for k, v in p["income"].items() if v is not None},
+            "balance": {k: v for k, v in p["balance"].items() if v is not None},
+            "cashflow": {k: v for k, v in p["cashflow"].items() if v is not None},
+            "ratios": _stmt_ratios(p, prev),
+        })
+    return {
+        "available": True, "ccy": entry.get("ccy"), "source": entry.get("source"),
+        "note": "金额为上游原币口径（未折算）；A股/港股为年初至今累计口径，美股仅年报",
+        "as_of": rows[-1]["announce_date"], "periods": rows, "periods_n": len(periods),
+        "ttm": _stmt_ttm(periods),
+    }
+
+
+def _pctl(series: list, value: Any, since: str | None = None) -> int | None:
+    vals = [v for d, v in series if v is not None and v > 0 and (since is None or d >= since)]
+    return round(sum(1 for v in vals if v <= value) / len(vals), 4) if (vals and value is not None) else None
+
+
+def _valuation(repo: Path, secid: str, as_of: str, bars: list[dict]) -> dict[str, Any]:
+    """估值：百度序列（PE_TTM/PB/总市值 + 历史分位）；无序列 → 由 EPS_TTM/BPS 与收盘价推导。"""
+    data = _load_json(repo / "dim" / "valuation.json", {}).get(secid) or {}
+    five_y = f"{int(as_of[:4]) - 5}{as_of[4:]}"
+
+    def last(key: str) -> tuple[str | None, Any]:
+        pts = [(d, v) for d, v in data.get(key, []) if d <= as_of and v is not None]
+        return pts[-1] if pts else (None, None)
+
+    def pack(key: str) -> dict[str, Any]:
+        d, v = last(key)
+        series = data.get(key) or []
+        return {"value": v, "date": d, "pct": _pctl(series, v), "pct_5y": _pctl(series, v, five_y),
+                "hist_n": len(series), "hist_from": series[0][0] if series else None}
+
+    pe, pb, mv = pack("pe_ttm"), pack("pb"), pack("total_mv")
+    source = "baidu" if (pe["value"] is not None or pb["value"] is not None) else None
+    if pe["value"] is None or pb["value"] is None:
+        close = (bars[-1].get("close") if bars else None)
+        reps = (_load_json(repo / "factors" / "fundamental_values.json", {}).get(secid) or {}).get("reports") or []
+        avail = [r for r in reps if (r.get("announce_date") or "") <= as_of]
+        rep = avail[-1] if avail else {}
+        if pe["value"] is None:
+            pe.update({"value": _div(close, rep.get("eps_ttm")), "date": bars[-1]["dt"] if bars else None,
+                       "derived": True})
+        if pb["value"] is None:
+            pb.update({"value": _div(close, rep.get("bps")), "date": bars[-1]["dt"] if bars else None,
+                       "derived": True})
+        if pe["value"] is not None or pb["value"] is not None:
+            source = "derived"
+    if source is None:
+        return {"available": False, "note": "无估值数据（未同步估值序列，且无 EPS/BPS 可推导）"}
+    return {
+        "available": True, "source": source, "as_of": pe["date"] or pb["date"],
+        "pe_ttm": pe, "pb": pb,
+        "total_mv": {**mv, "unit": "亿元"},
+        "note": ("百度股市通口径；分位 = 当前值在历史序列中的分位（pct 全历史 / pct_5y 近五年）"
+                 if source == "baidu" else
+                 "无独立估值序列（美股未接入百度估值）：PE/PB 由收盘价 ÷ 最新 EPS_TTM/BPS 推导，无历史分位"),
+    }
+
+
+def _announcements(repo: Path, secid: str, market: str | None,
+                   limit: int = ANNOUNCE_LIMIT) -> dict[str, Any]:
+    """公司公告（``news/announcements.json``，仅 A 股接入）。"""
+    if market != "A":
+        return {"available": False, "items": [], "reason": "unsupported",
+                "note": "港/美股无公开个股公告接口（仅 A 股接入）"}
+    items = _load_json(repo / "news" / "announcements.json", {}).get(secid) or []
+    if not items:
+        return {"available": False, "items": [], "reason": "missing",
+                "note": "暂无公告数据（随数据同步拉取，窗口近 180 日）"}
+    return {"available": True, "items": items[:limit], "count": len(items), "latest": items[0].get("dt")}
+
+
+def _data_coverage(repo: Path, secid: str, market: str | None, as_of: str,
+                   bars: list[dict], asset_type: str | None = None) -> dict[str, Any]:
+    """数据缺失检测：逐数据面给出 ``ok / degraded / stale / missing / unsupported`` 与时点。
+
+    - ``missing``：数据集内无该标的（未同步 / 上游无覆盖）；
+    - ``stale``：最新时点落后 as_of 超过 ``STALE_DAYS``；
+    - ``degraded``：有数据但口径受限（如美股三表仅年报、估值靠推导）；
+    - ``unsupported``：该市场/品种无公开接口或口径不适用（结构性缺失，透明声明而非静默）。
+    """
+    is_fund = asset_type in FUND_ASSET_TYPES
+    ref = date.fromisoformat(as_of[:10])
+
+    def lag(latest: str | None) -> int | None:
+        return (ref - date.fromisoformat(latest[:10])).days if latest else None
+
+    checks: dict[str, dict[str, Any]] = {}
+
+    def put(name: str, status: str, **kw: Any) -> None:
+        checks[name] = {"status": status, **kw}
+
+    def sec(name: str, rel: str) -> Any:
+        return _load_json(repo / rel, {}).get(secid)
+
+    last_bar = bars[-1]["dt"] if bars else None
+    d = lag(last_bar)
+    put("daily_bars", "missing" if d is None else ("stale" if d > STALE_DAYS["daily_bars"] else "ok"),
+        as_of=last_bar, n=len(bars))
+
+    reps = (sec("fundamentals", "factors/fundamental_values.json") or {}).get("reports") or []
+    latest = reps[-1] if reps else None
+    d = lag(latest.get("announce_date") if latest else None)
+    put("fundamentals", "missing" if d is None else ("stale" if d > STALE_DAYS["fundamentals"] else "ok"),
+        as_of=latest.get("announce_date") if latest else None, period=latest.get("period") if latest else None,
+        n=len(reps))
+
+    stmt = sec("financial_statements", "factors/financial_statements.json")
+    if not (stmt or {}).get("periods"):
+        put("financial_statements", "unsupported" if is_fund else "missing",
+            note="基金/ETF 无财务三表" if is_fund else "未同步到三表数据（或标的无财务报表）")
+    elif market == "US":
+        put("financial_statements", "degraded", note="美股三表仅年报口径（上游限制）",
+            as_of=stmt["periods"][-1].get("announce_date"), n=len(stmt["periods"]))
+    else:
+        put("financial_statements", "ok", as_of=stmt["periods"][-1].get("announce_date"),
+            n=len(stmt["periods"]))
+
+    val = sec("valuation", "dim/valuation.json")
+    if val:
+        put("valuation", "ok", as_of=(val.get("pe_ttm") or val.get("pb") or [[None]])[-1][0],
+            indicators=sorted(val))
+    elif is_fund:
+        put("valuation", "unsupported", note="基金/ETF 无 PE/PB 口径（不接入估值序列）")
+    elif market == "US":
+        put("valuation", "degraded", note="美股未接入百度估值：以 EPS/BPS 推导 PE/PB，无历史分位")
+    else:
+        put("valuation", "missing", note="未同步到估值序列（百度股市通）")
+
+    ann = sec("announcements", "news/announcements.json")
+    if market != "A":
+        put("announcements", "unsupported", note="港/美股无公开个股公告接口")
+    elif ann:
+        d = lag(ann[0].get("dt"))
+        put("announcements", "stale" if (d is None or d > STALE_DAYS["announcements"]) else "ok",
+            as_of=ann[0].get("dt"), n=len(ann))
+    else:
+        put("announcements", "missing", note="未同步到公告数据（窗口近 180 日）")
+
+    if market != "A":
+        put("industry_index", "unsupported", note="行业指数仅覆盖 A 股申万板块")
+    elif _load_json(repo / "industry" / "industry_index.json", {}):
+        put("industry_index", "ok")
+    else:
+        put("industry_index", "missing", note="行业指数数据未同步")
+
+    news = sec("stock_news", "news/stock_news.json")
+    put("stock_news", "ok" if news else "missing", n=len(news or []),
+        note=None if news else "暂无新闻（可手动刷新）")
+
+    gaps = [{"dataset": k, "status": v["status"],
+             **({"note": v["note"]} if v.get("note") else {})}
+            for k, v in checks.items() if v["status"] != "ok"]
+    return {"status": "ok" if not gaps else "gap",
+            "checks": checks, "gaps": gaps}
+
+
 def run_analysis_job(
     ws_root: Path,
     aid: str,
@@ -396,7 +663,11 @@ def run_analysis_job(
     steps = [("fundamental", "基本面", lambda: _fundamental(repo, secid, as_of)),
              ("industry", "行业趋势", lambda: _industry(repo, security_stub(sec_payload), bars)),
              ("technical", "短线超卖", lambda: _technical(bars)),
-             ("news", "最新消息", lambda: _news(repo, security_stub(sec_payload)))]
+             ("news", "最新消息", lambda: _news(repo, security_stub(sec_payload))),
+             ("statements", "财务三表", lambda: _statements(repo, secid, as_of)),
+             ("valuation", "估值", lambda: _valuation(repo, secid, as_of, bars)),
+             ("announcements", "公司公告",
+              lambda: _announcements(repo, secid, sec_payload.get("market")))]
     total = max(1, sum(1 for k, _, _ in steps if modules.get(k)))
     done = 0
     for key, label, fn in steps:
@@ -410,6 +681,15 @@ def run_analysis_job(
             logger.exception("分析模块 %s 失败（降级）", key)
             out["modules"][key] = {"available": False, "note": f"模块计算失败：{exc}"}
         done += 1
+
+    # 数据缺失检测（P0）：始终执行，不随模块开关
+    try:
+        out["data_coverage"] = _data_coverage(repo, secid, sec_payload.get("market"), as_of, bars,
+                                              sec_payload.get("asset_type"))
+    except Exception as exc:  # noqa: BLE001 - 检测失败不影响分析产物
+        logger.exception("数据缺失检测失败（降级）")
+        out["data_coverage"] = {"status": "gap", "checks": {}, "gaps": [{"dataset": "coverage",
+                                                                       "status": "error", "note": str(exc)}]}
 
     # artifact + runs
     progress(85, "写入产物")
@@ -431,6 +711,11 @@ def run_analysis_job(
         "industry_board": ind.get("board"),
         "industry_ret_20d": ind.get("ret_20d"),
         "news_count": (out["modules"].get("news") or {}).get("count", 0),
+        "pe_ttm": ((out["modules"].get("valuation") or {}).get("pe_ttm") or {}).get("value"),
+        "pb": ((out["modules"].get("valuation") or {}).get("pb") or {}).get("value"),
+        "valuation_source": (out["modules"].get("valuation") or {}).get("source"),
+        "data_status": (out.get("data_coverage") or {}).get("status"),
+        "data_gaps": (out.get("data_coverage") or {}).get("gaps", []),
         "available_modules": [k for k, v in out["modules"].items() if (v or {}).get("available")],
     }
     progress(95, "写入运行记录")

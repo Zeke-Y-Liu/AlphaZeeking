@@ -560,6 +560,8 @@ export interface AnalysisProfile {
   modules: Record<string, boolean>;
   status: PortfolioStatus;
   shadow_pid: string;
+  /** 研究笔记结论评级（未写过为 null）。 */
+  note_rating?: NoteRating | null;
   created_at: string;
   updated_at: string;
   latest_run?: RunSummary | null;
@@ -581,6 +583,163 @@ export interface AnalysisNews {
   count?: number;
   note?: string;
   items: AnalysisNewsItem[];
+}
+
+/* ── 单公司分析 P0：财务三表 / 估值 / 公告 / 数据缺失检测（analysis_report.json）── */
+
+/** 单报告期三表（金额为上游原币口径；A股/港股年初至今累计，美股仅年报）。 */
+export interface StmtPeriod {
+  period: string;
+  announce_date?: string | null;
+  income: Record<string, number | null>;
+  balance: Record<string, number | null>;
+  cashflow: Record<string, number | null>;
+  /** 派生比率：rev_yoy/np_yoy/gross_margin/op_margin/net_margin/rd_ratio/debt_ratio/… */
+  ratios: Record<string, number | null>;
+}
+
+export interface StatementsModule {
+  available: boolean;
+  note?: string;
+  ccy?: string | null;
+  source?: string | null;
+  as_of?: string | null;
+  periods?: StmtPeriod[];
+  periods_n?: number;
+  /** TTM：revenue / np_parent / ocf（as_of_period 为最新期）。 */
+  ttm?: Record<string, number | string | null>;
+}
+
+export interface ValuationPoint {
+  value: number | null;
+  date: string | null;
+  /** 当前值在历史序列中的分位（全历史 / 近五年）；derived 时为 null。 */
+  pct: number | null;
+  pct_5y: number | null;
+  hist_n?: number;
+  hist_from?: string | null;
+  derived?: boolean;
+}
+
+export interface ValuationModule {
+  available: boolean;
+  note?: string;
+  /** baidu = 独立估值序列；derived = 由收盘价 ÷ EPS_TTM/BPS 推导。 */
+  source?: 'baidu' | 'derived' | null;
+  as_of?: string | null;
+  pe_ttm?: ValuationPoint;
+  pb?: ValuationPoint;
+  total_mv?: ValuationPoint & { unit?: string };
+}
+
+export interface AnnouncementItem {
+  dt?: string | null;
+  title: string;
+  type?: string;
+  url?: string;
+}
+
+export interface AnnouncementsModule {
+  available: boolean;
+  note?: string;
+  reason?: 'unsupported' | 'missing';
+  items?: AnnouncementItem[];
+  count?: number;
+  latest?: string | null;
+}
+
+export type CoverageStatus = 'ok' | 'degraded' | 'stale' | 'missing' | 'unsupported';
+
+export interface CoverageCheck {
+  status: CoverageStatus;
+  as_of?: string | null;
+  n?: number | null;
+  period?: string | null;
+  indicators?: string[];
+  note?: string | null;
+}
+
+/** 数据缺失检测：逐数据面状态 + 缺口清单（ok 的面不进 gaps）。 */
+export interface DataCoverage {
+  status: 'ok' | 'gap';
+  checks: Record<string, CoverageCheck>;
+  gaps: { dataset: string; status: string; note?: string }[];
+}
+
+/* ── 结构化研究笔记（P0：结论 / 论点 / 证据 / 估值 / 催化 / 风险 / 跟踪项）── */
+export type NoteRating = 'overweight' | 'neutral' | 'underweight';
+export type NoteLevel = 'high' | 'medium' | 'low';
+
+export interface NoteThesis {
+  id: string;
+  text: string;
+  weight: NoteLevel;
+  status: 'tracking' | 'confirmed' | 'broken';
+}
+
+export interface NoteEvidence {
+  text: string;
+  thesis_id?: string | null;
+  source?: string | null;
+  ref?: string | null;
+  url?: string | null;
+}
+
+export interface NoteConclusion {
+  rating: NoteRating;
+  horizon?: string | null;
+  summary: string;
+  as_of?: string | null;
+}
+
+export interface NoteValuation {
+  method?: string | null;
+  assumptions?: string | null;
+  fair_low?: number | null;
+  fair_high?: number | null;
+  /** 相对现价上行空间（%）。 */
+  upside_pct?: number | null;
+  note?: string | null;
+}
+
+export interface NoteCatalyst {
+  event: string;
+  date?: string | null;
+  impact: NoteLevel;
+}
+
+export interface NoteRisk {
+  text: string;
+  severity: NoteLevel;
+  monitor?: string | null;
+}
+
+export interface NoteTracking {
+  metric: string;
+  target?: string | null;
+  current?: string | null;
+  next_date?: string | null;
+}
+
+export interface NoteContent {
+  conclusion: NoteConclusion;
+  thesis: NoteThesis[];
+  evidence: NoteEvidence[];
+  valuation: NoteValuation;
+  catalysts: NoteCatalyst[];
+  risks: NoteRisk[];
+  tracking: NoteTracking[];
+}
+
+/** GET/PUT /analysis/{aid}/note 响应；未写过时 exists=false 且 content 为空白模板。 */
+export interface ResearchNote {
+  aid: string;
+  secid: string;
+  exists: boolean;
+  rating: NoteRating | null;
+  content: NoteContent;
+  created_at: string | null;
+  updated_at: string | null;
 }
 
 /* ── 认证（T5.2 · BFF 契约，冻结） ─────────────────── */

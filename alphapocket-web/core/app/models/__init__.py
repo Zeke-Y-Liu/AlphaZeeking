@@ -11,6 +11,7 @@ from app.models.base import Base
 from app.models.job import Job
 from app.models.plan import ExecOrder, RebalancePlan
 from app.models.portfolio import Portfolio, Position
+from app.models.research_note import ResearchNote
 from app.models.run import Run, VerifyResult
 from app.models.security import Security
 from app.models.user import User
@@ -28,4 +29,5 @@ __all__ = [
     "ExecOrder",
     "AuditLog",
     "AnalysisProfile",
+    "ResearchNote",
 ]

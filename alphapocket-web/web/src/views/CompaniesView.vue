@@ -3,9 +3,10 @@
 import { computed, onMounted, ref } from 'vue';
 
 import { createAnalysis, deleteAnalysis, listAnalyses } from '../api';
-import type { AnalysisProfile } from '../api/types';
+import type { AnalysisProfile, NoteRating } from '../api/types';
 import { ApBadge, ApButton, ApCard, useToast } from '../components/ui';
-import { DASH, fmtDate } from '../utils/format';
+import type { BadgeTone } from '../components/ui';
+import { DASH, fmtDate, fmtNum } from '../utils/format';
 
 const items = ref<AnalysisProfile[]>([]);
 const loading = ref(false);
@@ -17,7 +18,19 @@ const toast = useToast();
 
 const MODULE_LABELS: Record<string, string> = {
   fundamental: '基本面', industry: '行业', technical: '技术', news: '消息',
+  statements: '三表', valuation: '估值', announcements: '公告',
 };
+
+// 研究笔记结论评级徽章（未写过 → 「无笔记」灰徽）
+const RATING_BADGE: Record<NoteRating, { label: string; tone: BadgeTone }> = {
+  overweight: { label: '看多', tone: 'success' },
+  neutral: { label: '中性', tone: 'warn' },
+  underweight: { label: '看空', tone: 'danger' },
+};
+
+function ratingOf(p: AnalysisProfile): { label: string; tone: BadgeTone } {
+  return (p.note_rating && RATING_BADGE[p.note_rating]) || { label: '无笔记', tone: 'default' };
+}
 
 function modulesOf(p: AnalysisProfile): { key: string; label: string }[] {
   return Object.keys(MODULE_LABELS)
@@ -33,6 +46,8 @@ function summaryText(p: AnalysisProfile): string {
     `as_of ${fmtDate(p.latest_run.as_of ?? null)}`,
     os === true ? '短线超卖' : os === false ? '未超卖' : DASH,
     s.industry_board ? `行业 ${String(s.industry_board)}` : '',
+    typeof s.pe_ttm === 'number' ? `PE ${fmtNum(s.pe_ttm, 1)}` : '',
+    s.data_status === 'gap' ? `数据缺口 ${Array.isArray(s.data_gaps) ? s.data_gaps.length : 0}` : '',
   ].filter(Boolean).join(' · ');
 }
 
@@ -91,7 +106,7 @@ onMounted(load);
       <div>
         <h1 class="ap-title">单公司分析</h1>
         <p class="ap-page__desc">
-          基本面 / 行业趋势 / 短线超卖 / 最新消息；档案自带单标的影子组合，可直接回测。
+          基本面 / 行业趋势 / 短线超卖 / 最新消息 / 财务三表 / 估值 / 公告；档案自带单标的影子组合，可直接回测。
         </p>
       </div>
     </div>
@@ -134,7 +149,10 @@ onMounted(load);
             </RouterLink>
             <div class="ap-mono ap-muted">{{ p.aid }} · {{ p.secid }}</div>
           </div>
-          <ApBadge :tone="p.status === 'active' ? 'success' : 'default'">{{ p.status }}</ApBadge>
+          <div class="co-badges">
+            <ApBadge :tone="ratingOf(p).tone" data-test="co-rating">{{ ratingOf(p).label }}</ApBadge>
+            <ApBadge :tone="p.status === 'active' ? 'success' : 'default'">{{ p.status }}</ApBadge>
+          </div>
         </div>
 
         <div class="co-mods">
@@ -178,6 +196,7 @@ onMounted(load);
 .co-hint { margin-top: var(--ap-sp-2); font-size: var(--ap-fs-sm); }
 .co-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--ap-sp-3); }
 .co-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--ap-sp-2); }
+.co-badges { display: flex; gap: var(--ap-sp-1); flex-wrap: wrap; justify-content: flex-end; }
 .co-name { font-weight: 600; font-size: var(--ap-fs-lg); }
 .co-mods { display: flex; gap: var(--ap-sp-1); flex-wrap: wrap; margin: var(--ap-sp-2) 0; }
 .co-summary { font-size: var(--ap-fs-sm); }

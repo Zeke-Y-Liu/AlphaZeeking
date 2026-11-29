@@ -144,6 +144,17 @@ SPECS: list[DatasetSpec] = [
                            "东方财富")],
         note="个股新闻：单公司分析「最新消息」模块数据面"),
     DatasetSpec(
+        name="announcements", path="news/announcements.json", category="market",
+        merge_policy="fill_missing", always=False, duckdb_table=None,
+        verifications=[],
+        sources=[SourceRef("em_notice", "primary",
+                           "ak.stock_individual_notice_report(security=code, begin_date, end_date)",
+                           "仅 A 股接入（2026-11-29 实测港/美代码返回空表 → KeyError）；"
+                           "近 180 日窗口、每标的保留最新 60 条；单标的失败跳过（fill_missing 用旧值兜底）；"
+                           "分析用数据面，不进六项对账",
+                           "东方财富")],
+        note="公司公告（P0）：财报/重大事项/调研活动等公告标题与链接，单公司分析「公告」模块数据面"),
+    DatasetSpec(
         name="index_bars", path="market/index_bars.json", category="market",
         merge_policy="fill_missing", always=True, duckdb_table=None,
         verifications=[],

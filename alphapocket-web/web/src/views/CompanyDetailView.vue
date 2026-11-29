@@ -1,7 +1,8 @@
 <script setup lang="ts">
-// 单公司分析详情（M10）：四模块 tab（基本面/行业趋势/短线超卖/最新消息）
+// 单公司分析详情（M10 + P0）：模块 tab（基本面/行业趋势/短线超卖/最新消息/财务三表/估值/公告）
+// + 数据完整度（数据缺失检测）+ 结构化研究笔记
 // + 运行分析（job 轮询）+ 新闻刷新 + 影子组合回测入口 + 模块开关。
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 
 import {
@@ -15,9 +16,22 @@ import {
   syncSecid,
   updateAnalysis,
 } from '../api';
-import type { AnalysisNews, AnalysisProfile } from '../api/types';
+import type {
+  AnnouncementsModule,
+  AnalysisNews,
+  AnalysisProfile,
+  CoverageCheck,
+  CoverageStatus,
+  DataCoverage,
+  NoteRating,
+  StatementsModule,
+  StmtPeriod,
+  ValuationModule,
+  ValuationPoint,
+} from '../api/types';
+import ResearchNoteEditor from '../components/ResearchNoteEditor.vue';
 import { ApBadge, ApButton, ApCard, ApTabs, useToast } from '../components/ui';
-import type { ApTabItem } from '../components/ui';
+import type { ApTabItem, BadgeTone } from '../components/ui';
 import { DASH, fmtDate, fmtNum, fmtPct, fmtPctVal } from '../utils/format';
 
 const route = useRoute();
@@ -34,6 +48,7 @@ const progress = ref(0);
 const refreshing = ref(false);
 const syncingSec = ref(false);
 const tab = ref('fundamental');
+const noteMounted = ref(false);
 const toast = useToast();
 
 const tabs: ApTabItem[] = [
@@ -41,6 +56,10 @@ const tabs: ApTabItem[] = [
   { key: 'industry', label: '行业趋势' },
   { key: 'technical', label: '短线超卖' },
   { key: 'news', label: '最新消息' },
+  { key: 'statements', label: '财务三表' },
+  { key: 'valuation', label: '估值' },
+  { key: 'announcements', label: '公告' },
+  { key: 'note', label: '研究笔记' },
 ];
 
 const modules = computed<Record<string, any>>(() => (report.value?.modules ?? {}) as Record<string, any>);
@@ -48,15 +67,79 @@ const fundamental = computed(() => modules.value.fundamental ?? {});
 const industry = computed(() => modules.value.industry ?? {});
 const technical = computed(() => modules.value.technical ?? {});
 const newsModule = computed(() => modules.value.news ?? {});
+const statements = computed<StatementsModule>(() => modules.value.statements ?? {});
+const valuation = computed<ValuationModule>(() => modules.value.valuation ?? {});
+const announcements = computed<AnnouncementsModule>(() => modules.value.announcements ?? {});
+const coverage = computed<DataCoverage | null>(() => report.value?.data_coverage ?? null);
 
 const moduleToggles = [
   { key: 'fundamental', label: '基本面' },
   { key: 'industry', label: '行业' },
   { key: 'technical', label: '技术' },
   { key: 'news', label: '消息' },
+  { key: 'statements', label: '三表' },
+  { key: 'valuation', label: '估值' },
+  { key: 'announcements', label: '公告' },
 ];
 
 const enabled = computed<Record<string, boolean>>(() => profile.value?.modules ?? {});
+
+// 数据缺失检测：数据面名称与状态语义（ok 正常 / degraded 口径受限 / stale 滞后 / missing 缺失 / unsupported 不适用）
+const COV_LABEL: Record<string, string> = {
+  daily_bars: '行情',
+  fundamentals: '财报',
+  financial_statements: '三表',
+  valuation: '估值',
+  announcements: '公告',
+  industry_index: '行业指数',
+  stock_news: '新闻',
+};
+const COV_STATUS: Record<CoverageStatus, { label: string; tone: BadgeTone }> = {
+  ok: { label: '正常', tone: 'success' },
+  degraded: { label: '口径受限', tone: 'warn' },
+  stale: { label: '滞后', tone: 'warn' },
+  missing: { label: '缺失', tone: 'danger' },
+  unsupported: { label: '不适用', tone: 'default' },
+};
+
+function covText(c: CoverageCheck): string {
+  const parts = [COV_STATUS[c.status]?.label ?? c.status];
+  if (c.as_of) parts.push(`截至 ${fmtDate(c.as_of)}`);
+  if (c.status !== 'ok' && c.note) parts.push(c.note);
+  return parts.join(' · ');
+}
+
+/** 三表金额：上游原币 → 亿（不折算，币种随 ccy 标注）。 */
+function fmtAmt(v: number | null | undefined, ccy?: string | null): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return DASH;
+  return `${(v / 1e8).toFixed(2)} 亿${ccy ? ` ${ccy}` : ''}`;
+}
+
+function fmtPctRank(p: ValuationPoint | undefined): string {
+  if (!p || p.pct === null || p.pct === undefined) return '';
+  return `历史分位 ${fmtPct(p.pct, 0)} · 近五年 ${fmtPct(p.pct_5y, 0)}`;
+}
+
+const stmtPeriods = computed<StmtPeriod[]>(() => statements.value.periods ?? []);
+const latestRatios = computed<Record<string, number | null>>(() => {
+  const rows = stmtPeriods.value;
+  return rows.length ? rows[rows.length - 1].ratios : {};
+});
+const VALUATION_SOURCE = { baidu: '百度股市通口径', derived: '由 EPS_TTM / BPS 推导' } as const;
+
+function ttm(key: string): number | null {
+  const v = statements.value.ttm?.[key];
+  return typeof v === 'number' ? v : null;
+}
+
+function onNoteSaved(rating: NoteRating): void {
+  if (profile.value) profile.value = { ...profile.value, note_rating: rating };
+}
+
+// 研究笔记编辑器首次进入即常驻（v-show），切换 tab 不丢未保存草稿
+watch(tab, (t) => {
+  if (t === 'note') noteMounted.value = true;
+}, { immediate: true });
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -229,11 +312,22 @@ onMounted(load);
         </p>
       </ApCard>
 
-      <ApCard v-if="!report" title="分析结果">
-        <p class="ap-muted" data-test="cd-no-report">尚无分析结果，点击「运行分析」生成。</p>
+      <ApCard v-if="coverage" title="数据完整度" flat data-test="cd-coverage">
+        <div class="cd-cov">
+          <span v-for="(c, name) in coverage.checks" :key="name" class="cd-cov__item">
+            <ApBadge :tone="COV_STATUS[c.status]?.tone ?? 'default'">{{ COV_LABEL[name] ?? name }}</ApBadge>
+            <span class="ap-muted">{{ covText(c) }}</span>
+          </span>
+        </div>
       </ApCard>
 
-      <ApTabs v-else v-model="tab" :tabs="tabs">
+      <ApCard v-if="!report" title="分析结果">
+        <p class="ap-muted" data-test="cd-no-report">
+          尚无分析结果，点击「运行分析」生成；研究笔记不依赖分析结果，可直接撰写。
+        </p>
+      </ApCard>
+
+      <ApTabs v-model="tab" :tabs="tabs">
         <div v-if="tab === 'fundamental'" class="cd-panel" data-test="tab-fundamental">
           <p v-if="!fundamental.available" class="ap-muted">{{ fundamental.note || '暂无财报数据' }}</p>
           <template v-else>
@@ -338,7 +432,7 @@ onMounted(load);
           </template>
         </div>
 
-        <div v-else class="cd-panel" data-test="tab-news">
+        <div v-else-if="tab === 'news'" class="cd-panel" data-test="tab-news">
           <div class="cd-newshead">
             <span class="ap-muted">
               {{ news?.available ? `共 ${news.count ?? news.items.length} 条` : (news?.note || newsModule.note || '暂无新闻') }}
@@ -355,6 +449,103 @@ onMounted(load);
             <li v-if="!(news?.items ?? []).length" class="ap-muted">暂无新闻数据</li>
           </ul>
         </div>
+
+        <div v-else-if="tab === 'statements'" class="cd-panel" data-test="tab-statements">
+          <p v-if="!statements.available" class="ap-muted">
+            {{ statements.note || (report ? '暂无三表数据' : '运行分析后生成') }}
+          </p>
+          <template v-else>
+            <div class="cd-kpis">
+              <div class="cd-kpi"><span class="ap-kicker">营收同比</span><strong>{{ fmtPct(latestRatios.rev_yoy) }}</strong></div>
+              <div class="cd-kpi"><span class="ap-kicker">归母净利同比</span><strong>{{ fmtPct(latestRatios.np_yoy) }}</strong></div>
+              <div class="cd-kpi"><span class="ap-kicker">毛利率</span><strong>{{ fmtPct(latestRatios.gross_margin) }}</strong></div>
+              <div class="cd-kpi"><span class="ap-kicker">净利率</span><strong>{{ fmtPct(latestRatios.net_margin) }}</strong></div>
+              <div class="cd-kpi"><span class="ap-kicker">资产负债率</span><strong>{{ fmtPct(latestRatios.debt_ratio) }}</strong></div>
+              <div class="cd-kpi"><span class="ap-kicker">经营现金流 / 净利润</span><strong>{{ fmtNum(latestRatios.ocf_to_np, 2) }}</strong></div>
+            </div>
+            <table class="cd-table">
+              <thead>
+                <tr>
+                  <th>报告期</th><th>营收</th><th>归母净利</th><th>毛利率</th><th>净利率</th>
+                  <th>营收同比</th><th>净利同比</th><th>资产负债率</th><th>应收 / 营收</th>
+                  <th>OCF / 净利</th><th>FCF</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in stmtPeriods" :key="p.period">
+                  <td class="ap-mono">{{ p.period }}</td>
+                  <td class="ap-mono">{{ fmtAmt(p.income.revenue, statements.ccy) }}</td>
+                  <td class="ap-mono">{{ fmtAmt(p.income.np_parent ?? p.income.net_profit, statements.ccy) }}</td>
+                  <td class="ap-mono">{{ fmtPct(p.ratios.gross_margin) }}</td>
+                  <td class="ap-mono">{{ fmtPct(p.ratios.net_margin) }}</td>
+                  <td class="ap-mono">{{ fmtPct(p.ratios.rev_yoy) }}</td>
+                  <td class="ap-mono">{{ fmtPct(p.ratios.np_yoy) }}</td>
+                  <td class="ap-mono">{{ fmtPct(p.ratios.debt_ratio) }}</td>
+                  <td class="ap-mono">{{ fmtPct(p.ratios.ar_to_rev) }}</td>
+                  <td class="ap-mono">{{ fmtNum(p.ratios.ocf_to_np, 2) }}</td>
+                  <td class="ap-mono">{{ fmtAmt(p.ratios.fcf, statements.ccy) }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="ap-muted cd-meta" data-test="cd-ttm">
+              TTM（截至 {{ statements.ttm?.as_of_period ?? DASH }}）：营收 {{ fmtAmt(ttm('revenue'), statements.ccy) }}
+              · 归母净利 {{ fmtAmt(ttm('np_parent'), statements.ccy) }}
+              · 经营现金流 {{ fmtAmt(ttm('ocf'), statements.ccy) }}
+              · 共 {{ statements.periods_n ?? stmtPeriods.length }} 期 · {{ statements.note }}
+            </p>
+          </template>
+        </div>
+
+        <div v-else-if="tab === 'valuation'" class="cd-panel" data-test="tab-valuation">
+          <p v-if="!valuation.available" class="ap-muted">
+            {{ valuation.note || (report ? '暂无估值数据' : '运行分析后生成') }}
+          </p>
+          <template v-else>
+            <div class="cd-kpis">
+              <div class="cd-kpi" data-test="cd-pe">
+                <span class="ap-kicker">PE (TTM)</span>
+                <strong>{{ fmtNum(valuation.pe_ttm?.value, 2) }}</strong>
+                <span class="ap-muted cd-sub">{{ fmtPctRank(valuation.pe_ttm) || DASH }}</span>
+              </div>
+              <div class="cd-kpi" data-test="cd-pb">
+                <span class="ap-kicker">PB</span>
+                <strong>{{ fmtNum(valuation.pb?.value, 2) }}</strong>
+                <span class="ap-muted cd-sub">{{ fmtPctRank(valuation.pb) || DASH }}</span>
+              </div>
+              <div class="cd-kpi">
+                <span class="ap-kicker">总市值（亿元）</span>
+                <strong>{{ fmtNum(valuation.total_mv?.value, 1) }}</strong>
+              </div>
+            </div>
+            <p class="ap-muted cd-meta">
+              {{ VALUATION_SOURCE[valuation.source ?? 'baidu'] ?? valuation.source }}
+              · 截至 {{ fmtDate(valuation.as_of) }}
+              <span v-if="valuation.pe_ttm?.hist_from"> · 历史 {{ fmtDate(valuation.pe_ttm.hist_from) }} 起 {{ valuation.pe_ttm.hist_n }} 点</span>
+              <span v-if="valuation.note"> · {{ valuation.note }}</span>
+            </p>
+          </template>
+        </div>
+
+        <div v-else-if="tab === 'announcements'" class="cd-panel" data-test="tab-announcements">
+          <p v-if="!announcements.available" class="ap-muted">
+            {{ announcements.note || (report ? '暂无公告数据' : '运行分析后生成') }}
+          </p>
+          <template v-else>
+            <p class="ap-muted">
+              共 {{ announcements.count ?? announcements.items?.length ?? 0 }} 条 · 最新 {{ fmtDate(announcements.latest) }}
+            </p>
+            <ul class="cd-news">
+              <li v-for="(a, i) in announcements.items ?? []" :key="`${a.dt}-${i}`">
+                <a :href="a.url" target="_blank" rel="noopener noreferrer">{{ a.title }}</a>
+                <span class="ap-muted ap-mono"> {{ a.dt }} · {{ a.type || DASH }}</span>
+              </li>
+            </ul>
+          </template>
+        </div>
+
+        <div v-show="tab === 'note'" class="cd-panel" data-test="tab-note">
+          <ResearchNoteEditor v-if="noteMounted" :aid="aid" @saved="onNoteSaved" />
+        </div>
       </ApTabs>
     </template>
   </main>
@@ -369,6 +560,9 @@ onMounted(load);
 .cd-mods { display: flex; gap: var(--ap-sp-3); flex-wrap: wrap; }
 .cd-mod { display: flex; align-items: center; gap: var(--ap-sp-1); cursor: pointer; }
 .cd-meta { margin-top: var(--ap-sp-2); font-size: var(--ap-fs-sm); }
+.cd-sub { display: block; margin-top: 2px; font-size: var(--ap-fs-sm); }
+.cd-cov { display: flex; flex-wrap: wrap; gap: var(--ap-sp-2) var(--ap-sp-4); }
+.cd-cov__item { display: inline-flex; align-items: center; gap: var(--ap-sp-1); font-size: var(--ap-fs-sm); }
 .cd-panel { padding-top: var(--ap-sp-3); }
 .cd-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--ap-sp-2); }
 .cd-kpi { background: var(--ap-card2); border-radius: var(--ap-radius); padding: var(--ap-sp-2) var(--ap-sp-3); }

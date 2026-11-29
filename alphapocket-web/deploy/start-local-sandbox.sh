@@ -118,9 +118,12 @@ slow_path() {
     say "python3.12 -m venv + pip（重）…"
     python3.12 -m venv "$ROOT/core/.venv"
     "$ROOT/core/.venv/bin/pip" install -U pip -q
+    # akshare 必须锁版本：datasource.py 全部接口按 1.19.x 编写；1.20.70 起 stock_zh_a_daily /
+    # stock_hk_daily / stock_us_daily / tool_trade_date_hist_sina 等已从顶层命名空间移除，
+    # 且 stock_financial_report_sina / stock_financial_us_report_em 关键字参数改名（会整链路失效）
     "$ROOT/core/.venv/bin/pip" install -q fastapi "uvicorn[standard]" pydantic pydantic-settings \
       sqlalchemy alembic "psycopg[binary]" redis minio httpx "python-jose[cryptography]" \
-      "passlib[argon2]" pytest pytest-asyncio ruff pandas duckdb pyyaml requests numpy akshare
+      "passlib[argon2]" pytest pytest-asyncio ruff pandas duckdb pyyaml requests numpy "akshare==1.19.1"
   fi
   for d in bff web e2e; do
     [ -d "$ROOT/$d/node_modules" ] || pnpm -C "$ROOT/$d" install >/dev/null 2>&1
