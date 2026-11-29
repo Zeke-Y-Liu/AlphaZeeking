@@ -125,6 +125,7 @@ def _make_portfolio(cleanup: dict, pid: str, n: int = 2) -> tuple[int, list[str]
                     name=f"测试{secid[:8]}",
                     market="A",
                     asset_type="ETF",
+                    tier="core",                    # P3 分层：测试组合按 50% 持有，须核心层
                     sina_symbol=f"test{secid[:8]}",
                 )
             )

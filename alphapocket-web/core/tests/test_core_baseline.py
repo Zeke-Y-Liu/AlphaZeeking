@@ -103,10 +103,11 @@ def test_core_api_flow(api_client, cleanup, monkeypatch) -> None:
                                                         "volume": 1}])
     monkeypatch.setattr(sec_mod, "_realtime_names", lambda secids: {})
 
-    # 注册基准甲（新注册 → 自动同步经 conftest 桩 runner 记录，可断言）
-    r = api_client.post("/api/v1/securities/register", json={"code": "600901"})
+    # 注册基准甲（新注册 → 自动同步经 conftest 桩 runner 记录，可断言；P3：基准组合按 33% 持有 → 核心层）
+    r = api_client.post("/api/v1/securities/register", json={"code": "600901", "tier": "core"})
     assert r.status_code == 200, r.text
     assert r.json()["secid"] == "600901.SH"
+    assert r.json()["tier"] == "core" and r.json()["tier_cap"] == 100.0
     cleanup.append("600901.SH")
 
     # 幂等重注册不触发新同步（M11 语义顺带回归）
@@ -117,7 +118,7 @@ def test_core_api_flow(api_client, cleanup, monkeypatch) -> None:
 
     # 建组合（600901/600902/511900 须全部注册）
     for code in ("600902", "511900"):
-        r = api_client.post("/api/v1/securities/register", json={"code": code})
+        r = api_client.post("/api/v1/securities/register", json={"code": code, "tier": "core"})
         assert r.status_code == 200, r.text
         cleanup.append(r.json()["secid"])
 

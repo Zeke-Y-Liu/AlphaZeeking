@@ -4,9 +4,9 @@
 import { computed, onBeforeUnmount, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { createPortfolio, registerSecurity, searchSecurities } from '../api';
+import { createPortfolio, registerSecurity, searchSecurities, setSecurityTier } from '../api';
 import { ApiError } from '../api/types';
-import type { AssetType, Security } from '../api/types';
+import type { AssetType, Security, SecurityTier } from '../api/types';
 import { ApBadge, ApButton, ApCard, ApMarketBadge, ApStepper, useToast } from '../components/ui';
 import type { ApStepItem, BadgeTone } from '../components/ui';
 
@@ -28,10 +28,19 @@ interface EditPosition {
   market?: string | null;
   currency?: string | null;
   hk_connect?: boolean | null;
+  /** P3 分层股票池：所在层与权重上限（服务端校验；此处展示 + 行内升层）。 */
+  tier?: SecurityTier | null;
+  tier_cap?: number | null;
 }
 
 const TYPE_TONE: Record<AssetType, BadgeTone> = { STOCK: 'info', ETF: 'success', LOF: 'warn' };
 const typeTone = (t: AssetType): BadgeTone => TYPE_TONE[t] ?? 'default';
+
+const TIER_LABEL: Record<SecurityTier, string> = { research: '研究', watch: '观察', core: '核心' };
+const TIER_TONE: Record<SecurityTier, BadgeTone> = { research: 'default', watch: 'warn', core: 'success' };
+const tierLabel = (t?: SecurityTier | null): string => TIER_LABEL[t ?? 'research'] ?? String(t);
+const tierTone = (t?: SecurityTier | null): BadgeTone => TIER_TONE[t ?? 'research'] ?? 'default';
+const TIERS: SecurityTier[] = ['research', 'watch', 'core'];
 
 /* ── 步骤与表单状态 ──────────────────────────────── */
 const step = ref(0);
@@ -91,8 +100,40 @@ function addPosition(sec: Security): void {
     market: sec.market,
     currency: sec.currency,
     hk_connect: sec.hk_connect,
+    tier: sec.tier ?? 'research',
+    tier_cap: sec.tier_cap,
   });
 }
+
+/* ── P3 分层：行内升层（研究 → 观察 → 核心），服务端写审计并返回新上限 ─ */
+async function changeTier(secid: string, event: Event): Promise<void> {
+  const tier = (event.target as HTMLSelectElement).value as SecurityTier;
+  try {
+    const updated = await setSecurityTier(secid, tier);
+    for (const p of positions.value) {
+      if (p.secid === secid) {
+        p.tier = updated.tier;
+        p.tier_cap = updated.tier_cap;
+      }
+    }
+    const hit = searchResults.value.find((s) => s.secid === secid);
+    if (hit) Object.assign(hit, { tier: updated.tier, tier_cap: updated.tier_cap });
+    errors.positions = '';
+  } catch (err) {
+    errors.positions = messageOf(err);
+  }
+}
+
+/** 超层提示：权重超过所在层上限（服务端同样校验并返回 TIER_CAP_EXCEEDED）。 */
+const tierHint = computed(() => {
+  const bad = positions.value.filter(
+    (p) => p.weight !== null && p.tier_cap != null && p.weight > p.tier_cap,
+  );
+  if (!bad.length) return '';
+  return bad
+    .map((p) => `${p.name} ${p.weight}% 超过${tierLabel(p.tier)}层上限 ${p.tier_cap}%，请先升层`)
+    .join('；');
+});
 
 /* ── 新标的即时注册 ──────────────────────────────── */
 const registerCode = ref('');
@@ -199,6 +240,19 @@ function applyApiError(err: unknown): void {
 
   if (code === 'WEIGHT_NOT_NORMALIZED') {
     errors.weights = withSug;
+    step.value = 1;
+  } else if (code === 'TIER_CAP_EXCEEDED') {
+    // P3：逐标的列出越界（层 / 上限 / 当前权重 / 建议层），回到步骤②行内升层
+    const breaches =
+      detail && typeof detail === 'object' ? ((detail as Record<string, unknown>).breaches as unknown[]) : [];
+    errors.positions = breaches.length
+      ? breaches
+          .map((b) => {
+            const item = b as Record<string, unknown>;
+            return `${item.secid} ${item.weight}% 超过${tierLabel(item.tier as SecurityTier)}层上限 ${item.cap}%（建议升至${tierLabel(item.suggest_tier as SecurityTier)}层）`;
+          })
+          .join('；')
+      : msg;
     step.value = 1;
   } else if (code === 'SECURITY_NOT_FOUND') {
     const badCode =
@@ -348,6 +402,9 @@ onBeforeUnmount(() => {
               <span class="ap-mono">{{ sec.secid }}</span>
               <span class="np-result__name">{{ sec.name }}</span>
               <ApBadge :tone="typeTone(sec.asset_type)">{{ sec.asset_type }}</ApBadge>
+              <ApBadge :tone="tierTone(sec.tier)" data-test="search-tier">
+                {{ tierLabel(sec.tier) }}层 ≤{{ sec.tier_cap }}%
+              </ApBadge>
               <ApButton
                 size="sm"
                 variant="ghost"
@@ -413,6 +470,16 @@ onBeforeUnmount(() => {
               <span class="ap-mono np-pos__secid">{{ pos.secid }}</span>
               <span class="np-pos__name">{{ pos.name }}</span>
               <ApBadge :tone="typeTone(pos.asset_type)">{{ pos.asset_type }}</ApBadge>
+              <select
+                class="np-input np-select np-tier"
+                :value="pos.tier ?? 'research'"
+                :aria-label="`${pos.name} 分层`"
+                data-test="tier-select"
+                @change="changeTier(pos.secid, $event)"
+              >
+                <option v-for="t in TIERS" :key="t" :value="t">{{ tierLabel(t) }}层</option>
+              </select>
+              <span class="ap-muted np-tier-cap" data-test="tier-cap">≤{{ pos.tier_cap ?? 5 }}%</span>
               <input
                 v-model.number="pos.weight"
                 class="np-input np-weight ap-mono"
@@ -438,6 +505,7 @@ onBeforeUnmount(() => {
           <p v-if="normalizeHint" class="np-hint" role="alert" data-test="normalize-hint">
             {{ normalizeHint }}
           </p>
+          <p v-if="tierHint" class="np-hint" role="alert" data-test="tier-hint">{{ tierHint }}</p>
           <p v-if="errors.weights" class="np-error" role="alert" data-test="weights-error">
             {{ errors.weights }}
           </p>
@@ -552,6 +620,13 @@ onBeforeUnmount(() => {
 .np-select {
   width: 110px;
   flex: 0 0 auto;
+}
+.np-tier {
+  width: 96px;
+}
+.np-tier-cap {
+  flex: 0 0 auto;
+  font-size: 12px;
 }
 .np-results,
 .np-poslist,

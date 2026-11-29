@@ -965,6 +965,28 @@
             ],
             "title": "Settle"
           },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "tier_cap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier Cap"
+          },
           "weight": {
             "title": "Weight",
             "type": "number"
@@ -1054,6 +1076,11 @@
               }
             ],
             "title": "Name"
+          },
+          "tier": {
+            "default": "research",
+            "title": "Tier",
+            "type": "string"
           }
         },
         "required": [
@@ -1100,7 +1127,7 @@
         "type": "object"
       },
       "SecurityOut": {
-        "description": "标的响应体（securities 表可见字段）。",
+        "description": "标的响应体（securities 表可见字段 + ``tier_cap`` 所在层权重上限）。",
         "properties": {
           "asset_type": {
             "title": "Asset Type",
@@ -1195,6 +1222,14 @@
           "source": {
             "title": "Source",
             "type": "string"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          },
+          "tier_cap": {
+            "title": "Tier Cap",
+            "type": "number"
           }
         },
         "required": [
@@ -1203,6 +1238,8 @@
           "name",
           "market",
           "asset_type",
+          "tier",
+          "tier_cap",
           "sina_symbol",
           "source"
         ],
@@ -1289,6 +1326,20 @@
           "text"
         ],
         "title": "Thesis",
+        "type": "object"
+      },
+      "TierIn": {
+        "description": "层级调整入参（P3）。",
+        "properties": {
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier"
+        ],
+        "title": "TierIn",
         "type": "object"
       },
       "TokenOut": {
@@ -3871,6 +3922,59 @@
           }
         },
         "summary": "Search Securities",
+        "tags": [
+          "securities"
+        ]
+      }
+    },
+    "/api/v1/securities/{secid}/tier": {
+      "put": {
+        "description": "调整分层股票池层级（P3）：``{tier: research|watch|core}``；不存在 → 404。\n\n层级可双向调整（升层/降层均为研究结论变更，写审计）；降层不回溯改写既有组合持仓，\n组合下次保存时按新层级校验权重上限。",
+        "operationId": "set_tier_api_v1_securities__secid__tier_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "secid",
+            "required": true,
+            "schema": {
+              "title": "Secid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TierIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Tier",
         "tags": [
           "securities"
         ]

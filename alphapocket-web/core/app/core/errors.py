@@ -24,6 +24,7 @@ class ErrorCode(StrEnum):
     JOB_LOCKED = "JOB_LOCKED"                       # 409 计算互斥 / sync 全局唯一
     WEIGHT_NOT_NORMALIZED = "WEIGHT_NOT_NORMALIZED"  # 422 权重越界
     SECURITY_NOT_FOUND = "SECURITY_NOT_FOUND"       # 422 标的不存在
+    TIER_CAP_EXCEEDED = "TIER_CAP_EXCEEDED"         # 422 单标的权重超过所在层上限（P3）
     ACK_REQUIRED = "ACK_REQUIRED"                   # 422 缺少纪律确认
     UPSTREAM_RATE_LIMITED = "UPSTREAM_RATE_LIMITED"  # 503 上游熔断
     VALIDATION_ERROR = "VALIDATION_ERROR"           # 422 通用参数校验
@@ -44,6 +45,7 @@ CODE_STATUS: dict[str, int] = {
     ErrorCode.DATA_STALE.value: 409,
     ErrorCode.WEIGHT_NOT_NORMALIZED.value: 422,
     ErrorCode.SECURITY_NOT_FOUND.value: 422,
+    ErrorCode.TIER_CAP_EXCEEDED.value: 422,
     ErrorCode.ACK_REQUIRED.value: 422,
     ErrorCode.UPSTREAM_RATE_LIMITED.value: 503,
     ErrorCode.VALIDATION_ERROR.value: 422,

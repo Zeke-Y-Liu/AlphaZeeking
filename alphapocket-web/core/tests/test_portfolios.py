@@ -341,3 +341,59 @@ def test_get_missing_portfolio_404(api_client) -> None:
         resp = method("/api/v1/portfolios/pf_not_exist_xyz")
         assert resp.status_code == 404, resp.text
         assert resp.json()["code"] == ErrorCode.NOT_FOUND.value
+
+
+# ── P3 分层股票池：仓位上限接入组合校验 ──────────────────────────
+
+_TIER_URL = "/api/v1/securities/518880.SH/tier"
+
+
+def _set_tier(client: TestClient, tier: str):
+    return client.put(_TIER_URL, json={"tier": tier})
+
+
+def test_tier_cap_enforced_and_escalation(api_client, tracked) -> None:
+    """用例 11：研究层 5% / 观察层 10% / 核心层不设限（100%）；20% 持有研究/观察层标的 → 422
+    ``TIER_CAP_EXCEEDED``（detail 列出越界标的与建议层），升为核心层后放行。"""
+    try:
+        positions = [{"secid": "510300.SH", "weight": 80}, {"secid": "518880.SH", "weight": 20}]
+        for tier, cap in (("research", 5.0), ("watch", 10.0)):
+            resp = _set_tier(api_client, tier)
+            assert resp.status_code == 200 and resp.json()["tier_cap"] == cap
+            resp = api_client.post(
+                "/api/v1/portfolios",
+                json={"name": "分层", "pid": _rand_pid("pf"), "positions": positions},
+            )
+            assert resp.status_code == 422, resp.text
+            body = resp.json()
+            assert body["code"] == ErrorCode.TIER_CAP_EXCEEDED.value
+            breach = body["detail"]["breaches"][0]
+            assert (breach["secid"], breach["tier"], breach["cap"], breach["weight"]) == (
+                "518880.SH", tier, cap, 20.0)
+            assert breach["suggest_tier"] == "core"
+            assert body["detail"]["caps"]["core"] == 100.0
+
+        assert _set_tier(api_client, "core").status_code == 200
+        pid = _rand_pid("pf")
+        resp = api_client.post(
+            "/api/v1/portfolios",
+            json={"name": "分层", "pid": pid, "positions": positions},
+        )
+        assert resp.status_code == 201, resp.text
+        tracked.append(pid)
+        pos = {p["secid"]: p for p in resp.json()["positions"]}
+        assert pos["518880.SH"]["tier"] == "core" and pos["518880.SH"]["tier_cap"] == 100.0
+    finally:
+        _set_tier(api_client, "core")          # 还原 seed 基准（核心层）
+
+
+def test_tier_endpoint_validation(api_client) -> None:
+    """层级非法 → 422 VALIDATION_ERROR（附各层上限）；标的不存在 → 404。"""
+    resp = _set_tier(api_client, "diamond")
+    assert resp.status_code == 422, resp.text
+    body = resp.json()
+    assert body["code"] == ErrorCode.VALIDATION_ERROR.value
+    assert body["detail"]["caps"] == {"research": 5.0, "watch": 10.0, "core": 100.0}
+    resp = api_client.put("/api/v1/securities/NOPE.XX/tier", json={"tier": "core"})
+    assert resp.status_code == 404
+    assert resp.json()["code"] == ErrorCode.NOT_FOUND.value

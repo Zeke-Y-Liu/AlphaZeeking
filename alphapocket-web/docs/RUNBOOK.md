@@ -141,6 +141,10 @@ DatasetSpec），每个数据集的 `sources[]` 按 `primary / cross / reconcile
   切勿绕过 JobRunner 并发直连 DuckDB。
 - **单用户**：不区分角色/权限（`users.role` 已于迁移 0005 下线），鉴权只判「是否登录」；
   审计 actor 固定为 `system`。
+- **分层股票池（P3，迁移 0006）**：`securities.tier` ∈ research / watch / core，决定组合校验
+  的单标的权重上限（5% / 10% / 不设限）。部署后须 `alembic upgrade head`，否则组合与标的
+  接口报 `UndefinedColumn: securities.tier`；迁移把当时被未归档组合持有的标的初始化为 `core`，
+  之后新注册标的缺省 `research`——以 > 5% 权重建仓前先 `PUT /securities/{secid}/tier` 升层。
 - **数据集清单入口（T-R9）**：`alphapocket/applib/datasets/specs_*.py` 声明
   `DatasetSpec`（落盘路径/合并策略/入库表/验证联动/多源路由）——新数据集只改声明，
   即自动进增量合并（`_MERGEABLE` 由 active specs 派生）、provenance 登记与验证链路，

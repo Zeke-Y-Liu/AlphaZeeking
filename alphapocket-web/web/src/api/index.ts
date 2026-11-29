@@ -35,6 +35,7 @@ import type {
   ResearchNote,
   Run,
   Security,
+  SecurityTier,
   TodayPayload,
   VerifyResult,
 } from './types';
@@ -131,6 +132,15 @@ export async function registerSecurity(code: string, assetType?: AssetType): Pro
     code,
     asset_type: assetType,
   });
+  return data;
+}
+
+/** PUT /v1/securities/{secid}/tier（P3）：调整分层股票池层级（research / watch / core）。 */
+export async function setSecurityTier(secid: string, tier: SecurityTier): Promise<Security> {
+  const { data } = await apiClient.put<Security>(
+    `/v1/securities/${encodeURIComponent(secid)}/tier`,
+    { tier },
+  );
   return data;
 }
 

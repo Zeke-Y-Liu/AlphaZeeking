@@ -27,6 +27,8 @@ IMPLEMENTED_PATHS = {
     "/api/v1/auth/me",
     "/api/v1/securities/search",
     "/api/v1/securities/register",
+    # 分层股票池层级调整（P3）
+    "/api/v1/securities/{secid}/tier",
     "/api/v1/data/sync",
     "/api/v1/data/sync-secid",
     "/api/v1/data/status",

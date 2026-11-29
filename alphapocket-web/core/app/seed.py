@@ -241,8 +241,10 @@ def run_seed() -> dict[str, tuple[int, int]]:
             [],
         )
         # securities（A 股历史行补 currency=CNY；HK/US 行自带 currency/hk_connect）
+        # P3 分层：基准标的随 seed 首次插入时初始化为核心层（seed 组合按 20~25% 持有）；
+        # tier 不在 update_cols 内 → 重放 seed 不覆盖用户已调整的层级
         sec_rows = [
-            {**row, "source": "seed",
+            {**row, "source": "seed", "tier": "core",
              "currency": row.get("currency") or ("CNY" if row["market"] == "A" else None),
              "hk_connect": row.get("hk_connect")}
             for row in SECURITIES

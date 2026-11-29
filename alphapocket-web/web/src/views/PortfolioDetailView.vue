@@ -73,6 +73,7 @@ const metrics = computed(() => {
 const aColumns: ApTableColumn[] = [
   { key: 'name', label: '标的' },
   { key: 'weight', label: '权重', align: 'right' },
+  { key: 'tier', label: '分层' },
   { key: 'pe_ttm', label: 'PE(TTM)', align: 'right' },
   { key: 'pb', label: 'PB', align: 'right' },
   { key: 'roe_ttm', label: 'ROE', align: 'right' },
@@ -89,6 +90,16 @@ function fmtWeight(v?: number | null): string {
   return `${v.toFixed(1)}%`;
 }
 
+/** P3 分层：secid → 层级标签（来自组合详情持仓；如「核心 ≤100%」）。 */
+const TIER_LABEL: Record<string, string> = { research: '研究', watch: '观察', core: '核心' };
+const tierBySecid = computed(() => {
+  const m = new Map<string, string>();
+  for (const p of pf.value?.positions ?? []) {
+    m.set(p.secid, `${TIER_LABEL[p.tier ?? 'research'] ?? p.tier} ≤${p.tier_cap ?? 5}%`);
+  }
+  return m;
+});
+
 const aRows = computed<Record<string, unknown>[]>(() =>
   positions.value.map((p) => {
     const a = p.alpha;
@@ -96,6 +107,7 @@ const aRows = computed<Record<string, unknown>[]>(() =>
       secid: p.secid,
       name: p.name || p.secid,
       weight: fmtWeight(p.weight),
+      tier: tierBySecid.value.get(p.secid) ?? DASH,
       pe_ttm: fmtNum(a?.val_pe_ttm),
       pb: fmtNum(a?.val_pb),
       // ROE/毛利率/成长同比：applib 口径本身即百分数（如 16.1 → 16.1%，见 report.py），

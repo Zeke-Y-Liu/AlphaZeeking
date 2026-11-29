@@ -71,6 +71,8 @@ class PositionOut(BaseModel):
     asset_type: str
     currency: str | None = None
     hk_connect: bool | None = None
+    tier: str | None = None
+    tier_cap: float | None = None
     settle: str | None = None
     cost: str | None = None
 
@@ -103,10 +105,11 @@ def _get_or_404(db: Session, pid: str) -> Portfolio:
 def _resolve_and_validate(
     db: Session, positions: list[PositionIn], equal_weight: bool
 ) -> tuple[list[tuple[str, Any]], dict[str, Security]]:
-    """去重/权重/窗口校验 + 标的注册校验；返回 ``(weights, secmap)``。"""
+    """去重/权重/窗口校验 + 标的注册校验 + 分层仓位上限（P3）；返回 ``(weights, secmap)``。"""
     raw = [(p.secid, p.weight) for p in positions]
     weights = svc.normalize_weights(raw, equal_weight)
     secmap = svc.validate_securities(db, [secid for secid, _ in weights])
+    svc.check_tier_caps(weights, secmap)
     return weights, secmap
 
 

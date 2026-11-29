@@ -2,10 +2,12 @@
 
 - ``GET /securities/search?q=&limit=20``：本地 PG 前缀匹配 ``code`` / ``name`` / ``secid``；
   空 ``q`` 返回最近 ``limit``（默认 20）条。
-- ``POST /securities/register``：``{code, market?, asset_type?, ftype?, name?, industry?}`` →
+- ``POST /securities/register``：``{code, market?, asset_type?, ftype?, name?, industry?, tier?}`` →
   代码规范化与市场判定（A股 6 位 / 港股 ≤5 位数字 / 美股 1-6 位字母）→ 可达性探测
   （AKShare 新浪白名单接口，港股/美股走对应新浪接口）→ 港股通标记（雪球名单，降级静态
   快照）→ 落 ``securities`` 表 + 审计；已存在 ``secid`` 幂等返回既有记录。
+- ``PUT /securities/{secid}/tier``：``{tier}`` 调整分层股票池层级（P3：research / watch /
+  core），写审计；层级决定组合校验的单标的权重上限（见 services/portfolios.TIER_CAPS）。
 
 本模块定义模块级 ``router``，由 ``app/api/v1/__init__.py`` 自动发现注册；
 **不要修改该聚合文件**。
@@ -39,6 +41,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError, ErrorCode
 from app.db.session import get_db
 from app.models import AuditLog, Security
+from app.models.security import DEFAULT_TIER, TIER_CAPS, TIERS
 
 logger = logging.getLogger(__name__)
 
@@ -88,10 +91,17 @@ class RegisterIn(BaseModel):
     ftype: str | None = None
     name: str | None = None
     industry: str | None = None
+    tier: str = Field(default=DEFAULT_TIER)   # research（缺省）/ watch / core
+
+
+class TierIn(BaseModel):
+    """层级调整入参（P3）。"""
+
+    tier: str
 
 
 class SecurityOut(BaseModel):
-    """标的响应体（securities 表可见字段）。"""
+    """标的响应体（securities 表可见字段 + ``tier_cap`` 所在层权重上限）。"""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -101,6 +111,8 @@ class SecurityOut(BaseModel):
     market: str
     asset_type: str
     industry: str | None = None
+    tier: str
+    tier_cap: float
     sina_symbol: str
     ftype: str | None = None
     settle: str | None = None
@@ -404,6 +416,7 @@ def register_security(payload: RegisterIn, db: DbDep) -> SecurityOut:
         return SecurityOut.model_validate(existing)
 
     asset_type = _resolve_asset_type(payload.asset_type, is_fund, market)
+    tier = _validate_tier(payload.tier)
     _assert_reachable(code, sina_symbol, market, is_fund)
 
     # 港股通标记：仅港股有值（True/False）；A股/美股恒 None
@@ -419,6 +432,7 @@ def register_security(payload: RegisterIn, db: DbDep) -> SecurityOut:
         market=market,
         asset_type=asset_type,
         industry=payload.industry,
+        tier=tier,
         sina_symbol=sina_symbol,
         ftype=payload.ftype,
         settle=settle,
@@ -435,12 +449,52 @@ def register_security(payload: RegisterIn, db: DbDep) -> SecurityOut:
             action="create",
             actor="system",
             payload={"code": code, "market": market, "asset_type": asset_type,
-                     "ftype": payload.ftype, "hk_connect": hk_connect, "source": "user"},
+                     "ftype": payload.ftype, "hk_connect": hk_connect, "source": "user",
+                     "tier": tier},
         )
     )
     db.commit()
     _trigger_bg_sync()                  # 新注册标的自动拉取行情（尽力而为，见 docstring）
     return SecurityOut.model_validate(security)
+
+
+@router.put("/{secid}/tier", response_model=SecurityOut)
+def set_tier(secid: str, payload: TierIn, db: DbDep) -> SecurityOut:
+    """调整分层股票池层级（P3）：``{tier: research|watch|core}``；不存在 → 404。
+
+    层级可双向调整（升层/降层均为研究结论变更，写审计）；降层不回溯改写既有组合持仓，
+    组合下次保存时按新层级校验权重上限。
+    """
+    tier = _validate_tier(payload.tier)
+    security = db.get(Security, secid.strip().upper())
+    if security is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"标的不存在：{secid}", detail={"secid": secid})
+    before = security.tier
+    security.tier = tier
+    db.add(
+        AuditLog(
+            entity="security",
+            entity_id=security.secid,
+            action="set_tier",
+            actor="user",
+            payload={"from": before, "to": tier, "cap": TIER_CAPS[tier]},
+        )
+    )
+    db.commit()
+    db.refresh(security)
+    return SecurityOut.model_validate(security)
+
+
+def _validate_tier(tier: str) -> str:
+    """层级取值校验：∈ TIERS，否则 422（附合法取值与各层上限）。"""
+    t = (tier or "").strip().lower()
+    if t not in TIERS:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"层级非法：{tier!r}（可选 {', '.join(TIERS)}）",
+            detail={"tier": tier, "allowed": list(TIERS), "caps": dict(TIER_CAPS)},
+        )
+    return t
 
 
 def _trigger_bg_sync() -> None:

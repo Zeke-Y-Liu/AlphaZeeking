@@ -11,13 +11,15 @@ vi.mock('../../api', () => ({
   createPortfolio: vi.fn(),
   registerSecurity: vi.fn(),
   searchSecurities: vi.fn(),
+  setSecurityTier: vi.fn(),
 }));
 
-import { createPortfolio, registerSecurity, searchSecurities } from '../../api';
+import { createPortfolio, registerSecurity, searchSecurities, setSecurityTier } from '../../api';
 
 const mockedCreate = vi.mocked(createPortfolio);
 const mockedRegister = vi.mocked(registerSecurity);
 const mockedSearch = vi.mocked(searchSecurities);
+const mockedTier = vi.mocked(setSecurityTier);
 
 const Stub = { template: '<div />' };
 
@@ -43,6 +45,8 @@ function makeSecurity(code: string, assetType: AssetType = 'STOCK'): Security {
     market: 'A',
     asset_type: assetType,
     sina_symbol: `sh${code}`,
+    tier: 'core',
+    tier_cap: 100,
     source: 'user',
     created_at: '2024-01-01T00:00:00Z',
   };
@@ -85,6 +89,11 @@ beforeEach(() => {
   mockedRegister.mockImplementation(async (code, assetType) =>
     makeSecurity(code, assetType ?? 'STOCK'),
   );
+  mockedTier.mockImplementation(async (secid, tier) => ({
+    ...makeSecurity(secid.split('.')[0]),
+    tier,
+    tier_cap: { research: 5, watch: 10, core: 100 }[tier],
+  }));
 });
 
 afterEach(() => {
@@ -240,6 +249,71 @@ describe('NewPortfolioView 三步向导', () => {
     expect(err.exists()).toBe(true);
     expect(err.text()).toContain('权重和未归一');
     expect(err.text()).toContain('510300.SH 100.00');
+  });
+
+  it('P3 分层：搜索结果显示层级上限，行内升层调用 PUT tier 并刷新上限', async () => {
+    vi.useFakeTimers();
+    const research = { ...makeSecurity('600001'), tier: 'research' as const, tier_cap: 5 };
+    mockedSearch.mockResolvedValue([research]);
+    const { wrapper } = await mountWizard();
+    await toPositionsStep(wrapper);
+    await wrapper.find('[data-test="search-input"]').setValue('600');
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="search-tier"]').text()).toBe('研究层 ≤5%');
+
+    await wrapper.find('[data-test="search-result"]').trigger('click');
+    const select = wrapper.find('[data-test="tier-select"]');
+    expect((select.element as HTMLSelectElement).value).toBe('research');
+    expect(wrapper.find('[data-test="tier-cap"]').text()).toBe('≤5%');
+
+    await select.setValue('core');
+    await flushPromises();
+    expect(mockedTier).toHaveBeenCalledWith('600001.SH', 'core');
+    expect(wrapper.find('[data-test="tier-cap"]').text()).toBe('≤100%');
+    expect(wrapper.find('[data-test="search-tier"]').text()).toBe('核心层 ≤100%');
+  });
+
+  it('P3 分层：权重超过所在层上限 → 本地超层提示；服务端 TIER_CAP_EXCEEDED 内联逐标的展示', async () => {
+    vi.useFakeTimers();
+    const research = { ...makeSecurity('600002'), tier: 'research' as const, tier_cap: 5 };
+    mockedSearch.mockResolvedValue([research]);
+    const { wrapper } = await mountWizard();
+    await toPositionsStep(wrapper);
+    await addViaRegister(wrapper);
+    await wrapper.find('[data-test="search-input"]').setValue('600');
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+    await wrapper.find('[data-test="search-result"]').trigger('click');
+
+    const inputs = wrapper.findAll('[data-test="weight-input"]');
+    await inputs[0].setValue('95');
+    await inputs[1].setValue('5.1');
+    expect(wrapper.find('[data-test="tier-hint"]').text()).toContain('超过研究层上限 5%');
+
+    mockedCreate.mockRejectedValue(
+      new ApiError('TIER_CAP_EXCEEDED', '单标的权重超过所在层上限', 422, {
+        breaches: [
+          {
+            secid: '600002.SH',
+            tier: 'research',
+            cap: 5,
+            weight: 5.1,
+            suggest_tier: 'watch',
+          },
+        ],
+      }),
+    );
+    await inputs[1].setValue('5');
+    await wrapper.find('[data-test="to-confirm"]').trigger('click');
+    await wrapper.find('[data-test="submit"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="step-positions"]').exists()).toBe(true);
+    const err = wrapper.find('[data-test="positions-error"]');
+    expect(err.text()).toContain('600002.SH 5.1% 超过研究层上限 5%');
+    expect(err.text()).toContain('建议升至观察层');
   });
 
   it('422 SECURITY_NOT_FOUND → 内联到标的错误', async () => {

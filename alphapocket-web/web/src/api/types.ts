@@ -20,6 +20,9 @@ export type SyncMode = 'bootstrap' | 'incremental' | 'refresh';
 export type VerifyStatus = 'pass' | 'fail';
 
 /* ── 领域对象 ──────────────────────────────────── */
+/** P3 分层股票池：研究 → 观察 → 核心；层级决定组合校验的单标的权重上限（%）。 */
+export type SecurityTier = 'research' | 'watch' | 'core';
+
 export interface Security {
   secid: string;
   code: string;
@@ -35,6 +38,10 @@ export interface Security {
   currency?: string | null;
   /** V4-β：港股通标记（仅港股有值：true=港股通标的 / false=非港股通 / null=A股或美股）。 */
   hk_connect?: boolean | null;
+  /** P3：所在层（research 5% / watch 10% / core 不设限）。 */
+  tier: SecurityTier;
+  /** P3：所在层权重上限（%）。 */
+  tier_cap: number;
   source: string;
   created_at: string;
 }
@@ -47,6 +54,9 @@ export interface Position {
   asset_type?: AssetType;
   currency?: string | null;
   hk_connect?: boolean | null;
+  /** P3 分层：所在层与权重上限（%）。 */
+  tier?: SecurityTier | null;
+  tier_cap?: number | null;
   settle?: string;
   cost?: string;
 }

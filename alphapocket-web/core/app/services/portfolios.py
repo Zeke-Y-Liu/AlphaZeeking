@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.models import AuditLog, Portfolio, Position, Run, Security
+from app.models.security import DEFAULT_TIER, TIER_CAPS, TIERS
 from app.services.workspace import WorkspaceManager
 
 # 权重和窗口（冻结）
@@ -138,6 +139,33 @@ def validate_securities(db: Session, secids: Sequence[str]) -> dict[str, Securit
             detail={"missing_secids": missing},
         )
     return found
+
+
+def check_tier_caps(weights: Sequence[tuple[str, Any]], secmap: dict[str, Security]) -> None:
+    """分层股票池仓位上限（P3）：单标的权重 ≤ 所在层上限（``TIER_CAPS``，%）。
+
+    越界 → 422 ``TIER_CAP_EXCEEDED``，``detail.breaches`` 列出每个越界标的
+    （含层、上限、当前权重与建议升层），一次把全部越界报全。
+    """
+    breaches = []
+    for secid, weight in weights:
+        sec = secmap[secid]
+        tier = sec.tier if sec.tier in TIER_CAPS else DEFAULT_TIER
+        cap = sec.tier_cap
+        w = float(weight)
+        if w > cap:
+            breaches.append(
+                {"secid": secid, "tier": tier, "cap": cap, "weight": w,
+                 "suggest_tier": next((t for t in TIERS if TIER_CAPS[t] >= w), "core")}
+            )
+    if breaches:
+        raise AppError(
+            ErrorCode.TIER_CAP_EXCEEDED,
+            "单标的权重超过所在层上限（分层股票池：研究 → 观察 → 核心）",
+            detail={"breaches": breaches,
+                    "caps": dict(TIER_CAPS),
+                    "hint": "先在标的上调整层级（PUT /securities/{secid}/tier）再配置权重"},
+        )
 
 
 def suggest_pid(db: Session) -> str:
@@ -299,6 +327,8 @@ def position_details(
             "asset_type": sec.asset_type,
             "currency": sec.currency,
             "hk_connect": sec.hk_connect,
+            "tier": sec.tier,
+            "tier_cap": sec.tier_cap,
             "settle": sec.settle,
             "cost": sec.cost,
         }

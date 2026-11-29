@@ -106,6 +106,7 @@ review 端点额外携带 `data_risk`（数据门禁不阻断评估；未全绿�
 | `JOB_LOCKED` | 409 | 计算互斥冲突：同一时刻最多 1 个计算 job（评估/回测/调仓单/分析），同步 job 全局唯一；两者互不阻塞。单工作区、不排队——等当前 job 终态后重试 |
 | `WEIGHT_NOT_NORMALIZED` | 422 | 组合权重和越界（附归一建议） |
 | `SECURITY_NOT_FOUND` | 422 | 标的未注册 |
+| `TIER_CAP_EXCEEDED` | 422 | 单标的权重超过所在分层上限（P3；`detail.breaches` 列出 secid/tier/cap/weight/suggest_tier） |
 | `ACK_REQUIRED` | 422 | 执行单确认缺少纪律声明（`ack_discipline:true`） |
 | `VALIDATION_ERROR` | 422 | 通用参数校验失败（`detail` 为 `[{loc,msg,type}]`） |
 | `UNAUTHORIZED` | 401 | 认证失败 |
@@ -128,10 +129,29 @@ review 端点额外携带 `data_risk`（数据门禁不阻断评估；未全绿�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/v1/securities/search?q=&market=` | 代码/名称/secid 前缀检索；空 `q` 返回最近 20；`market=A\|HK\|US` 按市场过滤 |
-| POST | `/api/v1/securities/register` | `{code, market?, asset_type?}`；A股 6 位 / 港股 1-5 位数字（自动补零，如 `700`→`00700.HK`）/ 美股 1-6 位字母（`AAPL`→`AAPL.US`）；港股自动标记港股通（雪球名单，降级静态快照）；已存在幂等返回 |
+| POST | `/api/v1/securities/register` | `{code, market?, asset_type?, tier?}`；A股 6 位 / 港股 1-5 位数字（自动补零，如 `700`→`00700.HK`）/ 美股 1-6 位字母（`AAPL`→`AAPL.US`）；港股自动标记港股通（雪球名单，降级静态快照）；已存在幂等返回。`tier` 缺省 `research`（P3 分层，见 §4.2b） |
+| PUT | `/api/v1/securities/{secid}/tier` | `{tier: research\|watch\|core}`（P3）→ 调整分层股票池层级，写审计 `set_tier`（`from/to/cap`）；非法层级 `422 VALIDATION_ERROR`（`detail.caps` 附各层上限）；标的不存在 `404`。降层不回溯改写既有持仓，组合下次保存时按新层级校验 |
 
 > V4-β 字段：响应含 `market`（A/HK/US）、`currency`（CNY/HKD/USD）、`hk_connect`
-> （仅港股有值：`true` 港股通标的 / `false` 非港股通 / `null` A股或美股）。
+> （仅港股有值：`true` 港股通标的 / `false` 非港股通 / `null` A股或美股）；
+> P3 字段：`tier`（research / watch / core）与 `tier_cap`（所在层权重上限，%）。
+
+#### 4.2b 分层股票池（P3：研究 → 观察 → 核心 + 仓位上限）
+
+买方研究流程的标的分层：标的随研究推进由「研究」升「观察」再升「核心」，层级决定其在
+组合中的**单标的权重上限**，由组合创建/更新校验强制（§4.4）：
+
+| tier | 含义 | 上限（占组合） |
+| --- | --- | --- |
+| `research` | 已入覆盖、尚未完成研究——仅允许试仓 | ≤ 5% |
+| `watch` | 研究通过、等待买点 | ≤ 10% |
+| `core` | 高确信核心持仓 | 不设层内上限（集中度由组合层面决定：cn4 四标的 25%、单公司影子组合 100% 均合法） |
+
+- 未分层（历史行/缺省）按 `research` 对待；迁移 0006 把当时被未归档组合持有的标的初始化为 `core`，
+  `make seed` 的基准标的同样为 `core`，因此存量组合在新校验下仍合法；
+- 新注册标的缺省 `research`：以 > 5% 权重建仓前须先升层（前端在持仓行内提供层级下拉，
+  服务端返回 `422 TIER_CAP_EXCEEDED` 并给出建议层）；
+- 层级可双向调整（升/降层均为研究结论变更，写审计）；降层不自动改动既有持仓。
 
 ### 4.2a 实时行情（V4-β）
 
@@ -153,9 +173,9 @@ review 端点额外携带 `data_risk`（数据门禁不阻断评估；未全绿�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/v1/portfolios` | 组合列表（含持仓数、最近 run 摘要） |
-| POST | `/api/v1/portfolios` | `{name, pid?, note?, positions:[{secid,weight}], equal_weight?}` → `201`；权重和 ∈ [99.5,100.5]，越界 `422 WEIGHT_NOT_NORMALIZED`。V4-β：持仓支持 A股/港股/美股混合（同一组合可含 A股+港股通+美股） |
-| GET | `/api/v1/portfolios/{pid}` | 详情（含 positions；V4-β 附 `market`/`currency`/`hk_connect`） |
-| PUT | `/api/v1/portfolios/{pid}` | 更新（重跑校验 + 重新物化） |
+| POST | `/api/v1/portfolios` | `{name, pid?, note?, positions:[{secid,weight}], equal_weight?}` → `201`；权重和 ∈ [99.5,100.5]，越界 `422 WEIGHT_NOT_NORMALIZED`；P3：任一标的权重超过其分层上限 → `422 TIER_CAP_EXCEEDED`（§4.2b）。V4-β：持仓支持 A股/港股/美股混合（同一组合可含 A股+港股通+美股） |
+| GET | `/api/v1/portfolios/{pid}` | 详情（含 positions；V4-β 附 `market`/`currency`/`hk_connect`；P3 附 `tier`/`tier_cap`） |
+| PUT | `/api/v1/portfolios/{pid}` | 更新（重跑校验 + 重新物化；带 positions 时同样校验分层上限） |
 | DELETE | `/api/v1/portfolios/{pid}` | 归档软删（`status=archived`） |
 
 > 列表/详情中的 `latest_run` 原样返回 `{run_uid, type, as_of, created_at, summary}`；
