@@ -120,8 +120,8 @@ def test_duckdb_tables_match_data_py():
 # ── 查询面（DoD③）────────────────────────────────────────────
 
 def test_get_spec_and_active_filter():
-    # Q-fix（§14.2 qfq 漂移根治）：qfq 面改为全量自洽 + new_nonempty（拉取失败保旧）
-    assert get_spec("daily_bars").merge_policy == "new_nonempty"
+    # Q-fix（§14.2 qfq 漂移根治）：qfq 面全量自洽替换；P2 护栏：尾部窗口/缺历史段不覆盖历史
+    assert get_spec("daily_bars").merge_policy == "full_replace"
     with pytest.raises(KeyError, match="未知数据集"):
         get_spec("ghost_ds")
 

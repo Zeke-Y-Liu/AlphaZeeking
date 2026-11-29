@@ -415,7 +415,10 @@ pull-l0.sh（Release 253MB，sha 校验）→ restore-l0.sh（venv/node/infra �
    根治三件套（Q-fix）：
    ① applib/datasource——A 股 qfq 恒全量拉取（不受增量窗口限制）、HK qfq 起始切片
    改用全量起点（此前按 s0 切片后与旧序列拼接正是病灶）；raw 不复权不漂移仍增量；
-   ② daily_bars merge_policy bars_union → new_nonempty（qfq 面全量自洽 + 拉取失败保旧）；
+   ② daily_bars merge_policy bars_union → new_nonempty（qfq 面全量自洽 + 拉取失败保旧）
+   → full_replace（2026-11-29 历史护栏：新序列须覆盖旧序列全部日期才整体替换，尾部窗口/
+   缺历史段按日并集不覆盖历史——此前美股腾讯主序列失败→新浪降级只回增量窗口 3 根，
+   `new_nonempty` 把 NVDA.US 整段历史覆盖成 3 行；同批美股主序列改按全量起点拉取）；
    ③ core/data_sync `_prune_orphans`——按权威 universe 清理 git 基线/L1 快照携带的
    孤儿标的（如旧版基线的 002407.SZ，57 只 → 15 只），provenance sha 同步重算。
    实测：incremental 后六项验证 6/6 全绿，e2e_real 16/16，回测不再被 VERIFY_GATE 拦截。

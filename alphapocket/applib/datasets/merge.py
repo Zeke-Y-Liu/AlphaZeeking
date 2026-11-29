@@ -1,4 +1,4 @@
-"""数据集增量合并策略（T-R10）：五种合并语义纯函数 + 按 spec.merge_policy 分派。
+"""数据集增量合并策略（T-R10）：六种合并语义纯函数 + 按 spec.merge_policy 分派。
 
 语义真源自 datasource.fetch_all 增量段（原 L1396-1408 等内联 if/elif）整体抽出，
 **逐行为对拍、语义不动**；fetch_all 改为按声明分派（声明即文档）。
@@ -64,6 +64,30 @@ def merge_new_nonempty(old: dict, new: dict) -> dict:
     return new
 
 
+def covers_history(old_rows: list, new_rows: list) -> bool:
+    """新序列是否覆盖旧序列的全部日期（``full_replace`` 整体替换的前提）。"""
+    new_dts = {r.get("dt") for r in new_rows}
+    return all(r.get("dt") in new_dts for r in old_rows)
+
+
+def merge_full_replace(old: dict, new: dict) -> dict:
+    """full_replace 数据集级合并（daily_bars：qfq 全量自洽替换 + 历史护栏）。
+
+    逐 secid：新序列空/缺失 → 携带旧；新序列覆盖旧序列全部日期 → 整体替换
+    （qfq 前复权基准随最新价漂移，整条序列须同一基准，不可拼接）；否则——尾部窗口
+    （增量/降级源只回最近几根）或缺历史段——**拒绝整体覆盖**，按 dt 并集（重叠日
+    新胜、历史保留）。NVDA.US 曾因腾讯主序列失败→新浪降级只回增量窗口 3 根 K 线，
+    ``new_nonempty`` 把 1483 根整段历史覆盖成 3 行。
+    """
+    for s, v in old.items():
+        nv = new.get(s)
+        if not nv:
+            new[s] = v
+        elif not covers_history(v, nv):
+            new[s] = merge_bars(v, nv)
+    return new
+
+
 def merge_set_union(old: dict, new: dict) -> dict:
     """set_union 数据集级合并（adjust_ex_dates 除权除息日）。
 
@@ -106,6 +130,7 @@ def merge_carry_old(old: dict, new: dict) -> dict:
 _POLICY_FNS = {
     "bars_union": merge_bars_union,
     "new_nonempty": merge_new_nonempty,
+    "full_replace": merge_full_replace,
     "set_union": merge_set_union,
     "fill_missing": merge_fill_missing,
     "carry_old": merge_carry_old,

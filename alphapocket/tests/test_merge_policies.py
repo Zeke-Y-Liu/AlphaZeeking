@@ -1,7 +1,7 @@
-"""合并策略参数化测试（T-R10：五策略纯函数 + apply_policy 分派 + fetch_all 三模式）
+"""合并策略参数化测试（T-R10：六策略纯函数 + apply_policy 分派 + fetch_all 三模式）
 
 覆盖（DoD）：
-- 五种合并策略各 1（含 apply_policy old=None 分支）；
+- 六种合并策略（含 apply_policy old=None 分支）；
 - apply_policy 按 spec.merge_policy 分派（真实注册表 spec 逐条对拍）；
 - replace/registry_merge 误入 → ValueError；非法 policy → ValueError；
 - fetch_all mode 推导兼容（incremental_from→incremental / None→bootstrap）；
@@ -20,9 +20,11 @@ from applib import datasource as DS
 from applib.datasets import get_spec
 from applib.datasets.merge import (
     apply_policy,
+    covers_history,
     merge_bars_union,
     merge_carry_old,
     merge_fill_missing,
+    merge_full_replace,
     merge_new_nonempty,
     merge_set_union,
 )
@@ -63,6 +65,47 @@ def test_merge_new_nonempty():
     assert merged["A"] == old["A"]          # 新空 → 携带旧（滚动窗口防丢）
     assert merged["B"] == old["B"]          # 新缺 → 携带旧
     assert merged["C"] == new["C"]          # 新非空 → 用新
+
+
+# ── full_replace（daily_bars：qfq 全量自洽替换 + 历史护栏，P2）────────
+
+def test_merge_full_replace_full_coverage_replaces():
+    """新序列覆盖旧序列全部日期 → 整体替换（qfq 同基准，旧值一个不留）。"""
+    old = {"A": [{"dt": "2026-10-08", "close": 10.0}, {"dt": "2026-10-09", "close": 10.2}]}
+    new = {"A": [{"dt": "2026-10-08", "close": 9.8}, {"dt": "2026-10-09", "close": 10.0},
+                 {"dt": "2026-10-10", "close": 10.1}]}
+    assert merge_full_replace(old, new)["A"] == new["A"]
+    assert covers_history(old["A"], new["A"])
+
+
+def test_merge_full_replace_tail_window_keeps_history():
+    """NVDA.US 回归：降级源只回增量窗口几根 → 拒绝整体覆盖，历史保留 + 重叠日新胜。"""
+    old = {"NVDA.US": [{"dt": "2026-11-24", "close": 3.0, "pct": 0.0},
+                       {"dt": "2026-11-25", "close": 3.1, "pct": 0.033},
+                       {"dt": "2026-11-26", "close": 3.2, "pct": 0.032}]}
+    new = {"NVDA.US": [{"dt": "2026-11-26", "close": 3.3, "pct": None},
+                       {"dt": "2026-11-27", "close": 3.5, "pct": 0.06}]}
+    assert not covers_history(old["NVDA.US"], new["NVDA.US"])
+    merged = merge_full_replace(old, new)["NVDA.US"]
+    assert [r["dt"] for r in merged] == ["2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"]
+    assert merged[2]["close"] == 3.3                                   # 重叠日新胜
+    assert merged[2]["pct"] == pytest.approx(3.3 / 3.1 - 1)            # 窗口首根 pct 边界补全
+
+
+def test_merge_full_replace_missing_segment_keeps_history():
+    """缺历史段（如腾讯中间窗口丢失）：起点虽同但缺旧日期 → 按日并集，不丢段。"""
+    old = {"A": [{"dt": "2026-10-08", "close": 1.0}, {"dt": "2026-10-09", "close": 1.1},
+                 {"dt": "2026-10-10", "close": 1.2}]}
+    new = {"A": [{"dt": "2026-10-08", "close": 1.0}, {"dt": "2026-10-10", "close": 1.3}]}
+    merged = merge_full_replace(old, new)["A"]
+    assert [r["dt"] for r in merged] == ["2026-10-08", "2026-10-09", "2026-10-10"]
+    assert merged[2]["close"] == 1.3
+
+
+def test_merge_full_replace_empty_or_missing_keeps_old():
+    old = {"A": [{"dt": "2026-10-08", "close": 1.0}], "B": [{"dt": "2026-10-08", "close": 2.0}]}
+    merged = merge_full_replace(old, {"A": []})                           # 拉取失败 → 保旧
+    assert merged["A"] == old["A"] and merged["B"] == old["B"]
 
 
 def test_merge_set_union():
@@ -118,6 +161,15 @@ def test_apply_policy_dispatch_by_spec():
                       {"series": {"k": [{"dt": "d", "v": 1}]}, "meta": {}, "as_of": None},
                       {"series": {}, "meta": {}, "as_of": None})
     assert ml["series"]["k"] == [{"dt": "d", "v": 1}]
+
+
+def test_apply_policy_daily_bars_guard_dispatch():
+    """真实 spec 分派：daily_bars=full_replace（尾部窗口不覆盖历史）；cross_check_tx 滚动窗口照常替换。"""
+    old = {"X": [{"dt": "d1", "close": 1.0}, {"dt": "d2", "close": 1.0}]}
+    tail = {"X": [{"dt": "d3", "close": 1.0}]}
+    guarded = apply_policy(get_spec("daily_bars"), old, dict(tail))["X"]
+    assert [r["dt"] for r in guarded] == ["d1", "d2", "d3"]
+    assert apply_policy(get_spec("cross_check_tx"), old, dict(tail))["X"] == tail["X"]
 
 
 def test_apply_policy_rejects_non_snapshot_policies():

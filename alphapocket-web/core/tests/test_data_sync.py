@@ -110,3 +110,20 @@ def test_incremental_prunes_by_pg_universe(tmp_path, monkeypatch) -> None:
 
     bars = json.loads((repo / "market" / "daily_bars.json").read_text(encoding="utf-8"))
     assert set(bars) == {"A.SH", "B.SH"}, "incremental 应仅清 PG 外孤儿"
+
+
+def test_sync_result_surfaces_merge_guarded(tmp_path, monkeypatch) -> None:
+    """P2 历史护栏透明透出：applib 返回的 merge_guarded（拒绝整体覆盖的标的）进 result，不判失败。"""
+    ws = tmp_path / "ws"
+    _write_repo(ws)
+    _mock_pipeline(monkeypatch, ws)
+    monkeypatch.setattr(
+        ds.datasource, "fetch_all",
+        lambda ctx, **kw: {"per_secid": {}, "as_of_bars": None, "universe_fetched": [],
+                           "universe_missing": [], "universe_failed": [],
+                           "merge_guarded": ["NVDA.US"]},
+    )
+
+    result = ds.sync_workspace(ws, mode="refresh", secid="B.SH")
+
+    assert result["merge_guarded"] == ["NVDA.US"]

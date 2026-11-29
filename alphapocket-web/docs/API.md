@@ -20,6 +20,26 @@
 - **认证端点为 BFF 直接暴露**：`/api/auth/{login,refresh,me}`（非 core `/v1` 前缀）。
 - 其余端点前端统一走 `/api/v1/*`，BFF 原样透传。
 
+### 1.1 BFF 定位（网关层，不含业务逻辑）
+
+BFF 是 core 之前的**薄网关**，只做四类横切关注点，不做任何投研计算/数据加工
+（`bff/src/app.module.ts`）：
+
+| 职责 | 实现 | 口径 |
+| --- | --- | --- |
+| **鉴权** | 全局 `AuthGuard`（`auth/auth.guard.ts`） | 除白名单（`/healthz`、`/api/auth/login`、`/api/auth/refresh`）外一律要求 `Authorization: Bearer <access>`；用 `AP_JWT_SECRET` 本地 HS256 验签且 `typ === 'access'`，不回查 core；失败 → `401 UNAUTHORIZED`。单用户系统：只判「是否登录」，不区分角色/权限 |
+| **限流** | 全局 `ThrottlerGuard`（`@nestjs/throttler`） | 缺省 **100 req/min·IP**（`THROTTLE_TTL` 秒 / `THROTTLE_LIMIT` 次可配）；`/healthz` 豁免；超限 `429` |
+| **CORS** | `auth/cors.ts` | 放行 dev 源（localhost / 127.0.0.1 任意端口）、内网 IPv4 源（10.x / 172.16-31.x / 192.168.x）与 `CORS_ORIGINS` 白名单（逗号分隔，精确匹配）；token 走 Authorization 头、不用 cookie，故 `credentials: false`。生产由 web nginx 同源提供 |
+| **透传** | 通配代理 `ProxyController`（`@All('api/*')`） | 路径含 query、method、body 原样转发 core；响应**流式**回传（产物下载不落内存）；保留 core 状态码与响应体（§3.2 错误体原样）；上游不可达 → `502 UPSTREAM_UNAVAILABLE`；HTTP 客户端 120s 超时、不重试 |
+
+辅助中间件（均按路径精确匹配）：`X-Request-Id` 贯穿全路由（traceId）；DTO 校验拦截器
+（白名单裁剪，非法 → `422`）；响应裁剪（组合列表 / 数据状态）；不可变资源
+`Cache-Control`；SSE 端点占位（`501`）。
+
+> 边界：**单用户**部署下 BFF 的职责就是「把 core 藏在网关后面 + 入口限流 + 浏览器跨源」。
+> 判断某段逻辑该放哪一层：涉及行情/因子/组合语义 → core 或 applib；涉及「谁能进、进多快、
+> 从哪个源进」→ BFF。
+
 ## 2. 认证
 
 除 `/healthz` 与登录/刷新外，所有端点需携带 `Authorization: Bearer <access>`。
@@ -124,7 +144,7 @@ review 端点额外携带 `data_risk`（数据门禁不阻断评估；未全绿�
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/v1/data/sync` | `{mode: bootstrap\|incremental\|refresh, secid?}` → `202` job；`refresh` 必须带 `secid`；结束时自动跑六项验证。熔断中 → `503`，已有同步在运行 → `409 JOB_LOCKED`。V4-β：universe 支持 A股/港股（新浪 qfq+raw、腾讯交叉、除息日豁免）/美股（腾讯主序列 raw 口径、新浪 raw 对账）混合 |
+| POST | `/api/v1/data/sync` | `{mode: bootstrap\|incremental\|refresh, secid?}` → `202` job；`refresh` 必须带 `secid`；结束时自动跑六项验证。熔断中 → `503`，已有同步在运行 → `409 JOB_LOCKED`。V4-β：universe 支持 A股/港股（新浪 qfq+raw、腾讯交叉、除息日豁免）/美股（腾讯主序列 raw 口径、新浪 raw 对账）混合。job 结果含 `merge_guarded`：新拉取未覆盖既有历史的标的（`daily_bars` 仅在全量覆盖时整体替换，尾部窗口/缺历史段按日并集保留历史） |
 | GET | `/api/v1/data/status` | 各标的最后 bar 日期/缺口/距今（**按市场分组**：三市场交易日历独立）、universe 汇总（含 `markets` 计数）、最近验证与 sync 状态 |
 | GET | `/api/v1/data/verifications?limit=` | 六项验证明细列表；`limit` ∈ [1,200]，默认 20；返回 `{items, count, limit}` |
 

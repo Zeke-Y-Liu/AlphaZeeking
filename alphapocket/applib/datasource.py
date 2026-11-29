@@ -60,7 +60,10 @@ from .datasets import (
     spec_primary_upstream,
 )
 from .datasets import active_specs as _active_specs
-from .datasets.merge import apply_policy  # T-R10：合并语义真源迁入 datasets/merge.py
+from .datasets.merge import (  # 合并语义真源在 merge.py；covers_history 供 P2 历史护栏登记
+    apply_policy,
+    covers_history,
+)
 from .datasets.merge import (
     merge_bars as _merge_bars,  # noqa: F401 - 测试契约：DS._merge_bars（test_datasource_merge / test_merge_policies 对拍锚）
 )
@@ -1820,8 +1823,8 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
                          "amount": _num(r["amount"]) if has_amt else None, "pct": pct})
             prev = c
         # 基金无复权接口（主序列即 raw，无 qfq 漂移）→ 与 A股 qfq 同口径按 **全量起点**
-        # 切片而非增量 s0：daily_bars 的 new_nonempty 语义是「新非空整体替换」，
-        # 按 s0 切片会让增量窗口（常仅数根）覆盖整段历史（ETF 序列被截断 → golden_test 越界）。
+        # 切片而非增量 s0：全量序列才能走 full_replace 的整体替换；旧版 new_nonempty
+        # 语义下按 s0 切片曾让数根增量窗口整体替换旧序列（ETF 序列被截断 → golden_test 越界）。
         recs = [r for r in recs if r["dt"] and r["dt"] >= start]
         bars_qfq[u["secid"]] = recs                                # 基金无复权接口：主序列即 raw
         tx = _retry(lambda: ak.stock_zh_a_hist_tx(symbol=u["sina"], start_date=tq8,  # noqa: B023 - 当轮立即消费
@@ -1879,16 +1882,19 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
     # 全窗口零背离（实测 1444 点）。故美股主序列取腾讯（同 ETF/LOF「无复权接口即
     # raw」先例，动量/波动因子不受影响，估值因子本就不适用），新浪 raw 作独立对账源；
     # 腾讯整体失败时降级新浪 raw 为主序列（此时复权对账退化为同源，透明登记）。
+    # Q-fix 补漏（P2）：主序列按**全量起点** start 拉取而非增量 s0——daily_bars 是
+    # full_replace，且 _tx_us_series 以 ≥30 根为有效门槛，按 s0 分页在增量/refresh 下
+    # 恒不足 30 根 → 每次都误判失败降级新浪，降级序列又只含增量窗口几根 K 线
+    # （NVDA.US 1483 根历史曾因此被 3 行覆盖）。
     for u in us_stocks:
-        s0 = _start_for(u["secid"])
         # 财务（东财）：补齐引擎 A 估值/质量/成长因子（美股无公开分红接口 → 红利因子不适用）
         us_reports, us_dividends = _fetch_us_financials(ak, u["code"], fx, fin_start_year)
         us_stmts = _fetch_us_statements(ak, u["code"], fin_start_year)   # P0：三表研究视图（年报）
         raw = _retry(lambda u=u: ak.stock_us_daily(symbol=u["code"], adjust=""))
         us_rows = [r for _, r in raw.iterrows()
-                   if _iso(r["date"]) and _iso(r["date"]) >= s0]
+                   if _iso(r["date"]) and _iso(r["date"]) >= start]
         sina_raw = [{"dt": _iso(r["date"]), "close": _num(r["close"])} for r in us_rows]
-        tx_sym, tx_rows, ex_dates_us = _tx_us_series(u["code"], s0)
+        tx_sym, tx_rows, ex_dates_us = _tx_us_series(u["code"], start)
         if tx_rows:
             bars_raw[u["secid"]] = sina_raw
             cross_tx[u["secid"]] = _tx_rows_to_bars(tx_rows[-130:])
@@ -1964,7 +1970,15 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
     # adjust_ex_dates 取并集；财务仅补缺失 secid（全量重写不降级）。
     # 效果：增量窗口为空/个别标的拉取失败 → 旧数据完整保留，验证状态不回退。
     if merge_base is not None:
-        bars_qfq = apply_policy(get_spec("daily_bars"), merge_base.get("daily_bars"), bars_qfq)
+        # P2 历史护栏透明登记：新拉取未覆盖既有历史（尾部窗口/缺历史段）的标的，
+        # full_replace 拒绝整体覆盖、按日并集保留历史——登记并随返回体透出
+        old_bars = merge_base.get("daily_bars") or {}
+        merge_guarded = [s for s, v in old_bars.items()
+                         if bars_qfq.get(s) and not covers_history(v, bars_qfq[s])]
+        for s in merge_guarded:
+            print(f"  ⚠ {s} 新序列仅 {len(bars_qfq[s])} 根、未覆盖既有历史 {len(old_bars[s])} 根，"
+                  f"拒绝整体覆盖（按日并集保留历史）")
+        bars_qfq = apply_policy(get_spec("daily_bars"), old_bars, bars_qfq)
         bars_raw = apply_policy(get_spec("daily_bars_raw"), merge_base.get("daily_bars_raw"), bars_raw)
         cross_tx = apply_policy(get_spec("cross_check_tx"), merge_base.get("cross_check_tx"), cross_tx)
         adjust_ex_dates = apply_policy(get_spec("adjust_ex_dates"),
@@ -2177,6 +2191,7 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
             "as_of_bars": max((r["dt"] for arr in bars_qfq.values() for r in arr), default=None),
             "universe_fetched": universe_fetched, "universe_missing": universe_missing,
             "universe_failed": universe_failed,
+            "merge_guarded": merge_guarded if merge_base is not None else [],
             "market_cap_secids": sorted(market_cap),
             "incremental_from": dict(incremental_from) if incremental_from else {},
             "per_secid": per_secid}

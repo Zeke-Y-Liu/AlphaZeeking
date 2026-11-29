@@ -14,10 +14,11 @@ from dataclasses import asdict, dataclass
 #   replace=不可合并（全量重写）；bars_union=按 dt 并集（重叠日新胜 + 首根 pct 边界修复）；
 #   new_nonempty=新非空用新否则携带旧（滚动窗口）；set_union=去重并集；
 #   fill_missing=仅补缺失 secid（已有标的全量重写不降级）；carry_old=失败/空窗口携带旧值；
+#   full_replace=新序列覆盖旧序列全部日期才整体替换，否则按 dt 并集（历史护栏）；
 #   registry_merge=T-R6 专用：factors/registry.json 经 merge_registry 写保护合并
 #   （用户改动优先/orphan 停车场），不走快照合并面。
 MERGE_POLICIES = ("replace", "bars_union", "new_nonempty", "set_union",
-                  "fill_missing", "carry_old", "registry_merge")
+                  "fill_missing", "carry_old", "full_replace", "registry_merge")
 
 CATEGORIES = ("market", "dim", "factors", "portfolio")
 ROLES = ("primary", "cross", "reconcile", "fallback")

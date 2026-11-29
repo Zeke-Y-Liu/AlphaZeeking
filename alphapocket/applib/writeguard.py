@@ -158,7 +158,7 @@ def restore_guard(repo: Path, snap: dict) -> dict:
     - ``portfolio/{cn4,multi5}.json`` → ``merge_portfolio``（组合定义写保护）；
     - ``market/{daily_bars,daily_bars_raw,cross_check_tx}.json`` → ``merge_bars``
       （K 线 union：增量窗重拉防丢历史；不按 spec.merge_policy 分派——
-      daily_bars 的 new_nonempty 语义是「新非空整体替换」，适用 fetch_all 全量
+      daily_bars 的全量替换语义（full_replace）适用 fetch_all 全量
       重拉链路，不适用 rmtree 守护场景的 union 期望）。
     行为等价锚点：registry/portfolio 缩进 2 且 info 进 summary、bars 紧凑且
     summary 含 dt_total、``_merge`` 键不落盘（T-R4 语义逐字段不变）。

@@ -1,7 +1,9 @@
 """行情域数据集声明（T-R9 注册 / T-R11 多源路由填实）。
 
 merge_policy 从 fetch_all 增量段实际行为反推（对照 datasource ②'''' 增量合并段）：
-- daily_bars / daily_bars_raw：_merge_bars 按 dt 并集 → bars_union；
+- daily_bars：新序列覆盖旧序列全部日期才整体替换（qfq 全量自洽），尾部窗口/缺历史段
+  按日并集不覆盖历史 → full_replace；
+- daily_bars_raw：_merge_bars 按 dt 并集 → bars_union；
 - cross_check_tx：新非空用新、否则携带旧 → new_nonempty；
 - adjust_ex_dates：去重并集 → set_union；
 - macro_liquidity：失败/空指标携带旧值（月频窗口常为空，防丢历史）→ carry_old；
@@ -18,7 +20,7 @@ from .base import DatasetSpec, SourceRef
 SPECS: list[DatasetSpec] = [
     DatasetSpec(
         name="daily_bars", path="market/daily_bars.json", category="market",
-        merge_policy="new_nonempty", always=True, duckdb_table="dwd_daily_bar",
+        merge_policy="full_replace", always=True, duckdb_table="dwd_daily_bar",
         verifications=["golden_test", "cross_source", "calendar_check", "adjust_check"],
         sources=[SourceRef("sina", "primary",
                            "ak.stock_zh_a_daily/stock_hk_daily(qfq) + 腾讯usK线(raw口径) "

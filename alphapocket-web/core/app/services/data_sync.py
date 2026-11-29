@@ -256,7 +256,7 @@ def _prune_orphans(ctx: Ctx, universe: list[str]) -> list[str]:
     """Universe 外孤儿数据清理（Q-fix，§14.2 qfq 漂移根治的配套）。
 
     背景：git 基线 ``remote/repo`` 为旧版全量 K 线（57 只）；warm-repo 拷入 sandbox 后，
-    增量合并 ``new_nonempty`` 的「old 里 new 缺失 → 保旧」语义令 universe 外标的
+    增量合并 secid 级「old 里 new 缺失 → 保旧」语义令 universe 外标的
     （如 002407.SZ）永生，其旧基准 qfq 在除权日与 raw 背离 → adjust_check 恒红，
     VERIFY_GATE 拦截一切计算任务，只能靠 bootstrap 反复自愈。
 
@@ -495,6 +495,8 @@ def sync_workspace(
         "universe_fetched": fetched.get("universe_fetched") or [],
         "universe_missing": fetched.get("universe_missing") or [],
         "universe_failed": fetched.get("universe_failed") or [],
+        # P2 历史护栏：新拉取未覆盖既有历史的标的（applib full_replace 拒绝整体覆盖）
+        "merge_guarded": fetched.get("merge_guarded") or [],
         "incremental_from": incremental_from or {},
         "bars_fetched": bars_fetched,
         "as_of": as_of.isoformat() if as_of else None,
@@ -525,6 +527,7 @@ def sync_workspace(
             "universe_fetched": result["universe_fetched"],
             "universe_missing": result["universe_missing"],
             "universe_failed": result["universe_failed"],
+            "merge_guarded": result["merge_guarded"],
             "bars_fetched": bars_fetched,
             "incremental_from": result["incremental_from"],
             "securities": materialized["securities"],
