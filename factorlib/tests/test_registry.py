@@ -5,6 +5,8 @@
 """
 import pytest
 
+from pathlib import Path
+
 from factorlib.registry import (FactorMeta, RegistryError, _parse_factor, load_definitions,
                                 resolve_start, set_status)
 
@@ -34,7 +36,7 @@ def test_parse_defaults_and_meta():
 
 
 def test_load_definitions_sorted_and_parsed():
-    metas = load_definitions("/workspace/factorlib")
+    metas = load_definitions(Path(__file__).resolve().parent.parent)   # factorlib 包根
     assert [m.id for m in metas] == sorted(m.id for m in metas)      # 按 id 排序（检查点锚）
     pe = next(m for m in metas if m.id == "val_pe_ttm")
     assert pe.engine == "sql" and pe.direction == -1 and pe.status == "draft"

@@ -1,0 +1,53 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "alphapocket"
+version = "0.1.0"
+description = "AlphaPocket V4-α 计算内核（applib）：数据源/因子/引擎/回测/组合/报告 + ap CLI + MCP 服务"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+authors = [{ name = "AlphaPocket" }]
+
+# 运行依赖：仅列 applib 主链真正 import 的第三方包。
+# 数据源联网库（akshare）、快筛/交叉核对库（vectorbt/qlib）见 optional-dependencies，
+# 未安装时不影响内核导入（datasource 在函数内 import akshare，fastscreen 内 import 上层库）。
+dependencies = [
+  "duckdb>=1.0",
+  "pandas>=2.0",
+  "numpy>=1.26",
+  "pyyaml>=6.0",
+  "requests>=2.31",
+]
+
+[project.optional-dependencies]
+# 真实行情拉取（AKShare/腾讯/新浪）；离线夹具与既有 remote/ 快照不需要
+fetch = ["akshare>=1.12"]
+# M7 快筛与交叉核对（只允许在 applib/fastscreen/ 内 import）
+screen = ["vectorbt>=0.26", "pyqlib>=0.9"]
+# 测试与静态检查
+dev = ["pytest>=8.0", "pytest-timeout>=2.3", "ruff>=0.6"]
+
+[project.scripts]
+ap = "applib.cli:main"
+
+[tool.hatch.build.targets.wheel]
+# 只发布计算内核本体。factorlib 的归属（本仓根 factorlib/ 与 alphapocket/factorlib/
+# 同名两套）尚待决策，本阶段不把任一者打进发行物，避免固化 D1 结论。
+packages = ["applib"]
+
+[tool.pytest.ini_options]
+# 纯包目录约定：测试以仓库内 alphapocket/ 为根导入 applib（等价于 PYTHONPATH=.）
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = [".venv", "sandbox", "remote"]
+
+[tool.ruff.lint]
+select = ["E", "F"]
+ignore = ["E501", "E402"]

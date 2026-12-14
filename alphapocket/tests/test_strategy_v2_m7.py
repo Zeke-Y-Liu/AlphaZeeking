@@ -6,7 +6,7 @@
 - ledger 一次性协议：v2 新 id 独立条目，v1/M6 冒烟记录不覆盖；
 - 对照报告 comparability：universe 不同 → 绝对收益不可比（诚实口径，禁止跨 universe 排名）。
 
-运行：``cd alphapocket && /workspace/alphapocket-web/core/.venv/bin/python -m pytest tests/test_strategy_v2_m7.py -q``
+运行：``cd alphapocket && ../alphapocket-web/core/.venv/bin/python -m pytest tests/test_strategy_v2_m7.py -q``
 """
 from __future__ import annotations
 

@@ -5,13 +5,14 @@
 #   pg/redis/minio ──▶ core ──▶ bff ──▶ web
 #   minio ──▶ minio-init（建桶后退出）
 #
-# 用法（仓库根 /workspace/alphapocket-web 下执行）：
+# 用法（alphapocket-web/ 下执行）：
 #   cp .env.example .env
 #   make up                 # = docker compose -f deploy/docker-compose.dev.yml up -d --build
 #
 # 说明：
-#   - 构建上下文统一为 /workspace（monorepo 父目录，同时含 alphapocket/ 与 alphapocket-web/），
-#     与三个 Dockerfile 的注释约定一致（T0.1 已定，T0.2 不改）。
+#   - 构建上下文 = monorepo 根（同时含 alphapocket/ 与 alphapocket-web/），相对路径
+#     ../.. 以本文件所在目录（alphapocket-web/deploy/）为基准解析；monorepo 根不在
+#     该相对位置时用 AP_MONOREPO_ROOT 覆盖（三个 Dockerfile 的 COPY 路径均以此为根）。
 #   - 容器内访问宿主机服务必须用 compose 服务名（pg/redis/minio），不能用 localhost；
 #     core 的 AP_* 地址在此用 environment 覆盖根 .env 里的 localhost 值。
 #   - 云上映射（GA，非本阶段）：compose→ECS 单机 · MinIO→OSS · PG→RDS（实施书 §14.2）。
@@ -104,7 +105,7 @@ services:
   # ---------------- 应用服务 ----------------
   core:
     build:
-      context: /workspace
+      context: ${AP_MONOREPO_ROOT:-../..}
       dockerfile: alphapocket-web/core/Dockerfile
     restart: unless-stopped
     depends_on:
@@ -137,7 +138,7 @@ services:
 
   bff:
     build:
-      context: /workspace
+      context: ${AP_MONOREPO_ROOT:-../..}
       dockerfile: alphapocket-web/bff/Dockerfile
     restart: unless-stopped
     depends_on:
@@ -162,7 +163,7 @@ services:
 
   web:
     build:
-      context: /workspace
+      context: ${AP_MONOREPO_ROOT:-../..}
       dockerfile: alphapocket-web/web/Dockerfile
     restart: unless-stopped
     depends_on:

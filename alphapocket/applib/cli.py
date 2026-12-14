@@ -945,7 +945,7 @@ def cmd_schedule(args):
         print("  codex exec \"ap run tasks/review_global.yaml\"  # 单次非交互")
         print("  cron: 30 20 * * 1-5  → ap daemon（V4-RC 实现）")
         print("  M5 季度巡检（sandbox 无常驻 daemon → cron 模板登记；--as-of 可补跑重放）：")
-        print("    0 20 1 1,4,7,10 *  cd /workspace/alphapocket && \\")
+        print("    0 20 1 1,4,7,10 *  cd <monorepo 根>/alphapocket && \\")
         print("      $VENV/bin/python ap fl inspect && $VENV/bin/python ap fl review")
     else:
         print("（α 打桩）ap schedule add/rm 于 V4-RC 随 ap daemon 实现")

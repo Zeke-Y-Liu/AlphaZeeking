@@ -11,7 +11,7 @@
 
 全部只读 α 快照、不依赖外网。快照路径可用环境变量覆盖：
 
-- ``AP_ALPHA_REPO_DIR``：alphapocket 根（默认 ``/workspace/alphapocket``）
+- ``AP_ALPHA_REPO_DIR``：alphapocket 根（默认按本文件位置反推 ``<monorepo 根>/alphapocket``）
 - ``AP_ALPHA_SNAPSHOT``：快照 repo 目录（默认 ``<root>/remote/repo``）
 - ``AP_ALPHA_A2``：A2 锚点产物 json（默认 ``<root>/sandbox/artifacts/bt_20261005_063846_98bce9/backtest.json``）
 
@@ -31,7 +31,8 @@ from pathlib import Path
 import pytest
 from applib import backtest as BT
 
-ALPHA_ROOT = Path(os.environ.get("AP_ALPHA_REPO_DIR", "/workspace/alphapocket"))
+_REPO_ROOT = Path(__file__).resolve().parents[3]          # core/tests/ → monorepo 根
+ALPHA_ROOT = Path(os.environ.get("AP_ALPHA_REPO_DIR", _REPO_ROOT / "alphapocket"))
 SNAPSHOT = Path(os.environ.get("AP_ALPHA_SNAPSHOT", ALPHA_ROOT / "remote" / "repo"))
 A2_JSON = Path(
     os.environ.get(

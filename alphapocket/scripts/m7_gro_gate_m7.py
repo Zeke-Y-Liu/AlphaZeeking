@@ -11,7 +11,7 @@
   3) 激活门禁七查 → activate_factor（sandbox/repo 状态真源；未过则如实拒绝并落档拒因）
   4) 汇总：门禁结论 + ρ>0.6 处置（转替代/拒绝通道，宁缺毋滥）
 
-运行：``cd alphapocket && /workspace/alphapocket-web/core/.venv/bin/python scripts/m7_gro_gate_m7.py``
+运行：``cd alphapocket && ../alphapocket-web/core/.venv/bin/python scripts/m7_gro_gate_m7.py``
 """
 from __future__ import annotations
 

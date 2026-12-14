@@ -64,8 +64,8 @@ restore() {  # restore <tar.gz> <dest> <描述>
   ck_unpack "$OUT_DIR/$ar" "$dest" || { say "ERR: 解压失败 $ar"; exit 2; }
 }
 
-restore core-venv.tar.gz  /workspace        "core venv"
-restore node-all.tar.gz   /workspace        "node_modules ×3"
+restore core-venv.tar.gz  "$CK_REPO"      "core venv"
+restore node-all.tar.gz   "$CK_REPO"      "node_modules ×3"
 restore redis-minio.tar.gz "$AP_BIN"        "redis/minio 二进制"
 restore pg-embedded.tar.gz "$AP_BIN"        "PG16 embedded"
 [ "$WITH_CHROMIUM" = "--with-chromium" ] && restore chromium.tar.gz /root/.cache "Playwright chromium"

@@ -10,7 +10,7 @@
 报告呈现结构差异（因子组合/覆盖/封存口径），不构成排名优劣；v1 归档不重跑（数据底座已扩，
 重跑无意义）；v2 为新基线。
 
-运行：``cd alphapocket && /workspace/alphapocket-web/core/.venv/bin/python scripts/m7_v2_compare.py``
+运行：``cd alphapocket && ../alphapocket-web/core/.venv/bin/python scripts/m7_v2_compare.py``
 """
 from __future__ import annotations
 

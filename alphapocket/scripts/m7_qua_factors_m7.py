@@ -7,7 +7,7 @@ qua_ocf_to_np / qua_debt_to_asset）。
   2) full 物化 5 质量因子（假设 H-0011..H-0015 绑定）
   3) 数据质量核对：覆盖量级 / 量纲分位 / gross_margin 缺口披露（金融行业无营业成本）
 
-运行：``cd alphapocket && /workspace/alphapocket-web/core/.venv/bin/python scripts/m7_qua_factors_m7.py``
+运行：``cd alphapocket && ../alphapocket-web/core/.venv/bin/python scripts/m7_qua_factors_m7.py``
 """
 from __future__ import annotations
 

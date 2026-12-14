@@ -16,7 +16,7 @@
 - 真实库留证（T-F5 物化/检验/门禁产物，文件缺失 → skip）：物化量级 + 2021-01 预热锚 +
   eval/gate 在档 + 行业回退行 == 同日 mom_12_1（披露红线）。
 
-运行：``cd alphapocket && /workspace/alphapocket-web/core/.venv/bin/python -m pytest tests/test_factor_mom_lowvol_m7.py -q``
+运行：``cd alphapocket && ../alphapocket-web/core/.venv/bin/python -m pytest tests/test_factor_mom_lowvol_m7.py -q``
 """
 from __future__ import annotations
 

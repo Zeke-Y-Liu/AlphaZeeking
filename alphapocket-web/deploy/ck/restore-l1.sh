@@ -37,7 +37,7 @@ say "PG 数据校验 users/securities/portfolios = $ROWS"
 
 # ---------- alembic 与代码迁移对齐 ----------
 say "alembic 迁移对齐 …"
-( cd "$CK_ROOT/core" && PYTHONPATH=/workspace/alphapocket "$CK_ROOT/core/.venv/bin/alembic" upgrade head ) >/dev/null 2>&1 \
+( cd "$CK_ROOT/core" && PYTHONPATH="$CK_REPO/alphapocket" "$CK_ROOT/core/.venv/bin/alembic" upgrade head ) >/dev/null 2>&1 \
   && say "alembic: head 对齐" || say "WARN: alembic upgrade 失败（dump schema 可能新于代码）"
 
 # ---------- MinIO artifacts（可选）----------

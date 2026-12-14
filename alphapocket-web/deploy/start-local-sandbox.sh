@@ -8,7 +8,9 @@
 # 用法：bash deploy/start-local-sandbox.sh [--slow]  （--slow 强制走原全量路径）
 set -uo pipefail
 
-ROOT="/workspace/alphapocket-web"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # monorepo 业务根（alphapocket-web）
+REPO_ROOT="$(dirname "$ROOT")"                             # monorepo 根（与 alphapocket/ 同级）
+ALPHA_ROOT="$REPO_ROOT/alphapocket"                        # V4-α 计算内核
 LOG="/tmp/alphapocket-logs"
 CK_SCRIPTS="$ROOT/deploy/ck"
 mkdir -p "$LOG"
@@ -27,7 +29,7 @@ FORCE_SLOW="${1:-}" ; [ "${1:-}" = "--slow" ] && FORCE_SLOW=slow
 start_apps() {
   if ! port_up 8082; then
     say "启动 core :8082"
-    setsid nohup env PYTHONPATH=/workspace/alphapocket "$ROOT/core/.venv/bin/uvicorn" \
+    setsid nohup env PYTHONPATH="$ALPHA_ROOT" "$ROOT/core/.venv/bin/uvicorn" \
       app.main:app --host 0.0.0.0 --port 8082 --app-dir "$ROOT/core" >"$LOG/core.log" 2>&1 &
   fi
   if ! port_up 8081; then
@@ -140,9 +142,9 @@ if not c.bucket_exists("ap-artifacts"):
 PY
 
   # 基线数据就位（git 内 remote/repo，避免 bootstrap 从零拉取）
-  mkdir -p /workspace/alphapocket-web/var/ws/default/remote
-  rm -rf /workspace/alphapocket-web/var/ws/default/remote/repo
-  cp -r /workspace/alphapocket/remote/repo /workspace/alphapocket-web/var/ws/default/remote/repo 2>/dev/null || true
+  mkdir -p "$ROOT/var/ws/default/remote"
+  rm -rf "$ROOT/var/ws/default/remote/repo"
+  cp -r "$ALPHA_ROOT/remote/repo" "$ROOT/var/ws/default/remote/repo" 2>/dev/null || true
 
   start_apps
   gate_and_report "SLOW"
@@ -162,8 +164,8 @@ PY
 # ---------------- FAST：checkpoint 恢复路径 ----------------
 fast_path() {
   local pulled=0
-  # cache 实际位置在仓库根 /workspace/.ck（见 ck-env.sh CK_DIR），勿用 $ROOT/.ck
-  if [ -f "/workspace/.ck/cache/l0/manifest-L0.json" ]; then
+  # cache 实际位置在仓库根 $REPO_ROOT/.ck（见 ck-env.sh CK_DIR），勿用 $ROOT/.ck
+  if [ -f "$REPO_ROOT/.ck/cache/l0/manifest-L0.json" ]; then
     say "路径：FAST-LOCAL（本地 L0 缓存命中）"
     MODE="FAST-LOCAL"
   else

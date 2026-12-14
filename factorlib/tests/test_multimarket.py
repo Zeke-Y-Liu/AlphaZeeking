@@ -3,13 +3,14 @@ import json
 
 import pytest
 
+from conftest import ALPHAPOCKET_REPO
 from factorlib.evaluate import _EVAL_DDLS, build_universe_db
 from factorlib.multimarket import (MARKETS, REQUIRED_TABLES, SCHEMA_MAPS,
                                    market_readiness)
 
 
 def _con():
-    con = build_universe_db("alphapocket/remote/repo")
+    con = build_universe_db(str(ALPHAPOCKET_REPO))     # 绝对路径（与 cwd 无关）
     return con
 
 
@@ -47,7 +48,7 @@ def test_dry_run_val_pe_ttm_hk(tmp_path):
     """DoD 10.3 空跑演练：val_pe_ttm universe 加 HK → 流程一键触发；
     HK 无源 SKIP 降级登记，CN 覆盖不变，PIT 审计通过。"""
     from factorlib.multimarket import dry_run
-    rep = dry_run("alphapocket/remote/repo", markets=("CN", "HK"),
+    rep = dry_run(str(ALPHAPOCKET_REPO), markets=("CN", "HK"),
                   factor_ids=("val_pe_ttm",), out_dir=tmp_path)
     f = rep["factors"][0]
     assert f["factor_id"] == "val_pe_ttm" and f["universe"] == ["CN", "HK"]

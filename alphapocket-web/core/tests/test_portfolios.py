@@ -26,8 +26,9 @@ from app.core.errors import ErrorCode
 from app.db.session import session_scope
 from app.models import AuditLog, Portfolio, Position
 
-# α 参考仓库根（仅本地文件；可由 AP_ALPHA_REPO_DIR 覆盖）
-ALPHA_REPO = Path(os.environ.get("AP_ALPHA_REPO_DIR", "/workspace/alphapocket"))
+# α 参考仓库根（仅本地文件；可由 AP_ALPHA_REPO_DIR 覆盖；默认按本文件位置反推）
+_REPO_ROOT = Path(__file__).resolve().parents[3]          # core/tests/ → monorepo 根
+ALPHA_REPO = Path(os.environ.get("AP_ALPHA_REPO_DIR", _REPO_ROOT / "alphapocket"))
 ALPHA_MULTI5 = ALPHA_REPO / "remote" / "repo" / "portfolio" / "multi5.json"
 
 MULTI5_SECID_ORDER = ["510300.SH", "501018.SH", "518880.SH", "513100.SH", "511260.SH"]

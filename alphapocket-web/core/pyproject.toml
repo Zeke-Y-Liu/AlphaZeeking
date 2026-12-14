@@ -29,12 +29,13 @@ dependencies = [
   "pytest>=8.0",
   "pytest-asyncio>=0.23",
   "ruff>=0.6",
-  # —— V4-α 计算内核（applib）单点引用，不复制 ——
-  # 构建期挂载：生产镜像在 /workspace 构建上下文中 COPY alphapocket 后安装；
-  # 本地开发不安装此本体（/workspace/alphapocket 当前为纯包目录，无 pyproject.toml），
-  # 改用 sys.path 注入（core/.venv 中通过 PYTHONPATH 指向 /workspace/alphapocket）。
-  "alphapocket @ file:///workspace/alphapocket",
 ]
+
+# —— V4-α 计算内核（applib）不在此声明 ——
+# alphapocket 自身已有打包清单（../alphapocket/pyproject.toml），core 不再用
+# `file://` 绝对路径依赖它（换机器即解析失败）。安装约定：
+#   本地：pip install -e ../alphapocket          （或 PYTHONPATH=../alphapocket）
+#   镜像：core/Dockerfile 内 COPY alphapocket 后 pip install -e /opt/alphapocket
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]

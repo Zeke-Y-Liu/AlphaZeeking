@@ -8,7 +8,7 @@
      val_ev_ebitda/val_div_yield，假设 H-0007..H-0010 绑定）
   4) 数据质量核对：各因子覆盖量级 / NULL 行为 / lineage 登记
 
-运行：``cd alphapocket && /workspace/alphapocket-web/core/.venv/bin/python scripts/m7_val_factors_m7.py``
+运行：``cd alphapocket && ../alphapocket-web/core/.venv/bin/python scripts/m7_val_factors_m7.py``
 """
 from __future__ import annotations
 

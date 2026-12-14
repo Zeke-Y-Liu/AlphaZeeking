@@ -11,7 +11,7 @@ low_vol_252d / low_beta / div_payout_streak）。
      契约「检验窗 2021-01 起全因子覆盖，无 M6 mom 族截断问题」）
      / streak 分布与无分红史计数 / 行业回退计数披露
 
-运行：``cd alphapocket && /workspace/alphapocket-web/core/.venv/bin/python scripts/m7_mom_lowvol_factors_m7.py``
+运行：``cd alphapocket && ../alphapocket-web/core/.venv/bin/python scripts/m7_mom_lowvol_factors_m7.py``
 """
 from __future__ import annotations
 

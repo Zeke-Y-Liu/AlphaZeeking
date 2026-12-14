@@ -16,7 +16,7 @@ done
 [ -z "$missing" ] || { say "ERR: node_modules 缺失:$missing"; exit 1; }
 
 say "打包 node_modules ×3…"
-tar -C /workspace -czf "$OUT_DIR/node-all.tar.gz" \
+tar -C "$CK_REPO" -czf "$OUT_DIR/node-all.tar.gz" \
   alphapocket-web/bff/node_modules \
   alphapocket-web/web/node_modules \
   alphapocket-web/e2e/node_modules

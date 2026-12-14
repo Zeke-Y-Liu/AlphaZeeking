@@ -1,6 +1,6 @@
 """二线数据源接入 — a-stock-data v3.10.1 摘取（《黑箱框架对照与实施计划》P1 补强）
 
-定位：**二线 / 补充源**，**不替换** [datasource.py](file:///workspace/alphapocket/applib/datasource.py)
+定位：**二线 / 补充源**，**不替换** ``applib/datasource.py``
 的 AKShare 主源。只补两处主源缺口：
 
   1. **申万行业分类变迁史** → ``dim/industry_sw.json``

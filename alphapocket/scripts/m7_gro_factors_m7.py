@@ -7,7 +7,7 @@
   3) 数据质量核对：覆盖量级 / 量纲分位 / 预热锚点（2021-01 截面四因子覆盖 >0）
      / np_yoy 负净利置空计数披露（金融/周期股负净利占比，如实计数）
 
-运行：``cd alphapocket && /workspace/alphapocket-web/core/.venv/bin/python scripts/m7_gro_factors_m7.py``
+运行：``cd alphapocket && ../alphapocket-web/core/.venv/bin/python scripts/m7_gro_factors_m7.py``
 """
 from __future__ import annotations
 

@@ -6,12 +6,14 @@
 set -uo pipefail
 
 # ---------- 路径约定 ----------
-CK_DIR=/workspace/.ck                # checkpoint 根（gitignored：cache/probe 等运行内容）
+# 仓库根由本文件位置反推（<monorepo 根>/alphapocket-web/deploy/ck/ck-env.sh），
+# 不再依赖固定的绝对路径；monorepo 根在非常规位置时用 AP_REPO_ROOT 覆盖。
+CK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"   # monorepo 业务根（alphapocket-web）
+CK_REPO="${AP_REPO_ROOT:-$(cd "$CK_ROOT/.." && pwd)}"           # git 仓库根（monorepo 根）
+CK_DIR=$CK_REPO/.ck                 # checkpoint 根（gitignored：cache/probe 等运行内容）
 CACHE=$CK_DIR/cache                  # L0 归档缓存（Release 拉取后的落点）
-AP_BIN=/workspace/ap-bin             # 免 apt 的基础设施二进制（gitignored）
-AP_DATA=/workspace/ap-data           # 运行数据（PG 数据目录 / minio / redis dump）
-CK_REPO=/workspace                   # git 仓库根
-CK_ROOT=/workspace/alphapocket-web   # monorepo 业务根
+AP_BIN=$CK_REPO/ap-bin              # 免 apt 的基础设施二进制（gitignored）
+AP_DATA=$CK_REPO/ap-data            # 运行数据（PG 数据目录 / minio / redis dump）
 CK_SCRIPTS=$CK_ROOT/deploy/ck        # 本目录
 
 # deps_key 中 python 版本用常量而非运行时探测——

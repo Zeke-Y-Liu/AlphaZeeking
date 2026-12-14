@@ -10,7 +10,7 @@
 - 巡检 DAG 全覆盖：最新 fl_inspect artifact n_inspected = 注册因子数（draft/active 全含）、
   无阻断（逐因子有判定或透明 err）。
 
-运行：``cd alphapocket && /workspace/alphapocket-web/core/.venv/bin/python -m pytest tests/test_status_m7.py -q``
+运行：``cd alphapocket && ../alphapocket-web/core/.venv/bin/python -m pytest tests/test_status_m7.py -q``
 """
 from __future__ import annotations
 

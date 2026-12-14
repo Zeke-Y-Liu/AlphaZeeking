@@ -6,7 +6,7 @@
   2) 存量 4 因子 materialize(mode="full")：M5 D.4 口径——输入指纹漂移放行、定义未变不升版，
      lineage 追加行留痕；v1 策略历史产物冻结不动。
 
-运行：``cd alphapocket && /workspace/alphapocket-web/core/.venv/bin/python scripts/m7_rebuild_fl.py``
+运行：``cd alphapocket && ../alphapocket-web/core/.venv/bin/python scripts/m7_rebuild_fl.py``
 """
 from __future__ import annotations
 

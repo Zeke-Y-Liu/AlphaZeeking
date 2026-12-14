@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 #
 # bff 服务镜像（NestJS）
-# 构建上下文 = /workspace（monorepo 父目录）
-#   docker build -f alphapocket-web/bff/Dockerfile -t ap-bff /workspace
+# 构建上下文 = monorepo 根（需同时含 alphapocket/ 与 alphapocket-web/）
+#   docker build -f alphapocket-web/bff/Dockerfile -t ap-bff <monorepo 根>
 
 FROM node:20-alpine AS build
 WORKDIR /app

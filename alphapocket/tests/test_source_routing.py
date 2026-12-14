@@ -139,7 +139,7 @@ def test_prov_sources_structure_real_ws():
     note 5.4 修订：M7 T-F1 603986 补段（上游数据洞补拉）在 provenance 登记 note 披露
     字段，属合规披露非键漂移——基线七键不变，note 为可选扩展键。
     """
-    p = Path("/workspace/alphapocket/remote/repo/market/provenance.json")
+    p = Path(__file__).resolve().parent.parent / "remote" / "repo" / "market" / "provenance.json"
     if not p.exists():
         pytest.skip("真实 ws provenance.json 不存在")
     prov = json.loads(p.read_text(encoding="utf-8"))

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# T2.2 — 零 apt 基础设施：embedded PG16 + redis + minio（全部来自 /workspace/ap-bin）
+# T2.2 — 零 apt 基础设施：embedded PG16 + redis + minio（全部来自 <仓库根>/ap-bin）
 # 前置：restore-l0.sh 已恢复 ap-bin。幂等：端口已监听则跳过启动；role/库建立始终执行。
 # PG 以 root 运行被禁止 → 自动确保 postgres 系统用户并以该用户运行。
 set -uo pipefail

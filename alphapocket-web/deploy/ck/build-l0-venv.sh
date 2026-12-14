@@ -16,9 +16,9 @@ mkdir -p "$OUT_DIR"
 [ -d "$VENV" ] || { say "ERR: venv 不存在 $VENV（先重建环境）"; exit 1; }
 
 # venv 打包需保留绝对路径语义：归档内容以 alphapocket-web/core/.venv 开头，
-# 恢复端解到 /workspace 即还原原路径（shebang 指向 venv 内部，无需修正）。
+# 恢复端解到仓库根（$CK_REPO）即还原原路径（shebang 指向 venv 内部，无需修正）。
 ck_pack_venv() {
-  local parent=$(dirname "$(dirname "$(dirname "$VENV")")")   # /workspace
+  local parent=$(dirname "$(dirname "$(dirname "$VENV")")")   # 仓库根（$CK_REPO）
   local rel="alphapocket-web/core/.venv"
   if command -v zstd >/dev/null 2>&1; then
     tar -C "$parent" -I zstd --exclude='__pycache__' -cf "$OUT_DIR/core-venv.tar.zst" "$rel" \

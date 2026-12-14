@@ -32,8 +32,10 @@ from app.services.data_sync import FAIL_THRESHOLD, sync_workspace
 
 MULTI5_ORDER = ["510300.SH", "501018.SH", "518880.SH", "513100.SH", "511260.SH"]
 
-# α 快照 repo（回归只读，不依赖外网）
-ALPHA_SNAPSHOT = Path(os.environ.get("AP_ALPHA_SNAPSHOT", "/workspace/alphapocket/remote/repo"))
+# α 快照 repo（回归只读，不依赖外网）；默认按本文件位置反推 monorepo 根下的 alphapocket/
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+ALPHA_SNAPSHOT = Path(os.environ.get(
+    "AP_ALPHA_SNAPSHOT", _REPO_ROOT / "alphapocket" / "remote" / "repo"))
 
 
 # ── 假 Redis（内存，覆盖 exists/get/incr/expire/set/delete）───────

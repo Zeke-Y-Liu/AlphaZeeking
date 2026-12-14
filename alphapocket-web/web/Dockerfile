@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 #
 # web 服务镜像（多阶段：node 构建 → nginx 托管）
-# 构建上下文 = /workspace（monorepo 父目录）
-#   docker build -f alphapocket-web/web/Dockerfile -t ap-web /workspace
+# 构建上下文 = monorepo 根（需同时含 alphapocket/ 与 alphapocket-web/）
+#   docker build -f alphapocket-web/web/Dockerfile -t ap-web <monorepo 根>
 
 FROM node:20-alpine AS build
 WORKDIR /app

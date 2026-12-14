@@ -7,6 +7,9 @@ COMPOSE_FILE ?= deploy/docker-compose.dev.yml
 COMPOSE      := docker compose -f $(COMPOSE_FILE)
 
 CORE_VENV    ?= core/.venv
+# V4-α 计算内核（与 alphapocket-web/ 同级）：monorepo 根下的 alphapocket/
+# 可用 AP_ALPHA_KERNEL 覆盖（内核不在同仓相邻位置时）
+ALPHA_KERNEL ?= $(abspath ../alphapocket)
 # 绝对路径：recipe 内会 cd 到 core/，相对路径会失效
 CORE_RUFF    := $(abspath $(CORE_VENV)/bin/ruff)
 CORE_PYTEST  := $(abspath $(CORE_VENV)/bin/pytest)
@@ -74,7 +77,7 @@ test: test-core test-bff test-web
 # 说明：通过 PYTHONPATH 注入 V4-α 内核（不安装 alphapocket 本体）
 test-core:
 	@if [ -x "$(CORE_PYTEST)" ]; then P="$(CORE_PYTEST)"; else P="pytest"; fi; \
-	cd core && PYTHONPATH=/workspace/alphapocket $$P -q
+	cd core && PYTHONPATH=$(ALPHA_KERNEL) $$P -q
 
 test-bff:
 	pnpm -C bff test
@@ -91,11 +94,12 @@ test-e2e:
 	fi
 
 # ---------------- 开发环境准备 ----------------
-## install-core: 创建 core/.venv 并安装开发依赖（不安装 alphapocket 本体）
+## install-core: 创建 core/.venv 并安装开发依赖（含内核声明依赖，不复制内核代码）
 install-core:
 	python3.12 -m venv $(CORE_VENV)
 	$(CORE_VENV)/bin/pip install -U pip
 	$(CORE_VENV)/bin/pip install fastapi "uvicorn[standard]" pydantic pydantic-settings pytest pytest-asyncio httpx ruff
+	$(CORE_VENV)/bin/pip install -e $(ALPHA_KERNEL)
 
 # ---------------- 本地直连（本机无 docker 时使用；T2.1 新增） ----------------
 # 上面的 migrate/seed/psql 走 compose（需 docker）；本机已直跑 PG(127.0.0.1:5432) 时用 *-local。

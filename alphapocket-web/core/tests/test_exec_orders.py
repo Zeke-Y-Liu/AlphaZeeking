@@ -22,7 +22,8 @@ from pathlib import Path
 import pytest
 from applib import exec_orders as EO
 
-ALPHA_ROOT = Path(os.environ.get("AP_ALPHA_REPO_DIR", "/workspace/alphapocket"))
+_REPO_ROOT = Path(__file__).resolve().parents[3]          # core/tests/ → monorepo 根
+ALPHA_ROOT = Path(os.environ.get("AP_ALPHA_REPO_DIR", _REPO_ROOT / "alphapocket"))
 A4_DIR = Path(
     os.environ.get("AP_ALPHA_A4_RUN", ALPHA_ROOT / "sandbox" / "artifacts" / "run_20261005_072944_1cb997")
 )

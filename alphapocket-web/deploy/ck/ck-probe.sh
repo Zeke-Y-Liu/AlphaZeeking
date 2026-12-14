@@ -2,8 +2,8 @@
 # 重置语义哨兵（T0.3，docs/CHECKPOINT-PLAN.md §2.1）
 #
 # 目的：用一对对照文件精确刻画每次沙箱重置清了什么——
-#   - tracked marker   /workspace/.ck-probe-marker（进 git，随仓库走）
-#   - untracked marker /workspace/.ck/probe-untracked.txt（gitignored，重置即丢）
+#   - tracked marker   <仓库根>/.ck-probe-marker（进 git，随仓库走）
+#   - untracked marker <仓库根>/.ck/probe-untracked.txt（gitignored，重置即丢）
 # 每次「mark」覆盖写入新内容；下次会话跑「report」对比两者存活与 git HEAD，
 # 输出本次重置的破坏面结论，为 checkpoint 存放策略提供持续证据。
 #
@@ -14,7 +14,7 @@ CK_ENV="$(dirname "$0")/ck-env.sh"
 # shellcheck source=ck-env.sh
 source "$CK_ENV"
 
-TRACKED_MARKER=/workspace/.ck-probe-marker          # 进 git
+TRACKED_MARKER=$CK_REPO/.ck-probe-marker            # 进 git
 UNTRACKED_MARKER=$CK_DIR/probe-untracked.txt        # gitignored（.gitignore 已登记 .ck/）
 
 _mark() {

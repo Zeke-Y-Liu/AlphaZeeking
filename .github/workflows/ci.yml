@@ -1,0 +1,159 @@
+name: CI
+
+# AlphaPocket monorepo CI（阶段 0：先建立"能否跑起来"的基线，不追求全绿）
+#
+# 作业分两类：
+#   blocking     —— 已在本机逐项实测为绿，红灯即视为回归
+#   non-blocking —— 已知红灯/极慢的存量套件，continue-on-error: true（阶段 1 起逐项收敛）
+#
+# 阶段 0 的验收口径是「collection 无 error」而不是「全部用例通过」：
+# alphapocket/tests 全量在本机跑 9 分钟仅到 ~35% 且已见 12 个 fail（见
+# 《架构梳理与改造建议.md》P0-3），因此内核只把 --co 设为门禁，全量跑留作观察。
+
+on:
+  push:
+    branches: ["main", "trae/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "20"
+
+jobs:
+  # ── 静态检查（真错误规则集：未定义名/语法错/重复定义）────────────────
+  lint-python:
+    name: ruff（真错误规则）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install "ruff>=0.6"
+      # 只开"真错误"规则：E9（语法）/F63·F7·F82（占位符与断言）/F811（重复定义）/F821（未定义名）。
+      # 存量代码在 E501/E402/F401 等风格规则下仍有 41 处告警（阶段 0 不动存量风格），
+      # 因此这里显式 --select，不读取各处 pyproject 的宽规则集。
+      - name: ruff（V4-α 内核）
+        run: ruff check alphapocket/applib --select E9,F63,F7,F82,F811,F821
+      - name: ruff（V4-β core）
+        run: ruff check app tests --select E9,F63,F7,F82,F811,F821
+        working-directory: alphapocket-web/core
+
+  # ── V4-α 计算内核：collection 门禁 ────────────────────────────────
+  kernel-collect:
+    name: alphapocket · pytest --co
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # alphapocket 自带 pyproject.toml（阶段 0 新增）：依赖可声明，无需 PYTHONPATH 手工注入
+      - run: pip install -e "./alphapocket[dev]"
+      - name: 收集（不允许 collection error）
+        run: pytest --co -q
+        working-directory: alphapocket
+
+  # ── V4-α 计算内核：全量用例（已知红灯，仅观察）─────────────────────
+  kernel-tests:
+    name: alphapocket · 全量用例（非门禁）
+    runs-on: ubuntu-latest
+    continue-on-error: true          # 阶段 0 登记：存量红灯 + 极慢，阶段 1 收敛后转为门禁
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -e "./alphapocket[dev]"
+      # 联网用例默认跳过；真实行情由 AP_NET_TESTS=1 显式开启（本作业不开启）
+      - run: pytest -q --timeout=120
+        working-directory: alphapocket
+
+  # ── factorlib（因子库地基）：collection 门禁 ──────────────────────
+  factorlib-collect:
+    name: factorlib · pytest --co
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install duckdb pandas numpy pyyaml pytest pytest-timeout
+      - run: pytest tests --co -q
+        working-directory: factorlib
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+
+  # ── factorlib：全量用例（长尾约 10 分钟，含 M2 全链物化；暂非门禁）──────
+  factorlib-tests:
+    name: factorlib · 全量用例（非门禁）
+    runs-on: ubuntu-latest
+    continue-on-error: true          # 阶段 0 登记：本机未跑完长尾（A2 全链物化分钟级），阶段 1 收编为门禁
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install duckdb pandas numpy pyyaml pytest pytest-timeout
+      - run: pytest tests -q --timeout=300
+        working-directory: factorlib
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+
+  # ── V4-β core：collection 门禁（连库用例由阶段 1 引入 PG/Redis 服务后再做门禁）──
+  core-collect:
+    name: core · pytest --co
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -e ./alphapocket && pip install -e ./alphapocket-web/core
+      - run: pytest --co -q
+        working-directory: alphapocket-web/core
+        env:
+          PYTHONPATH: ${{ github.workspace }}/alphapocket
+
+  # ── V4-β bff：NestJS 单测 ─────────────────────────────────────────
+  bff-tests:
+    name: bff · jest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: alphapocket-web/bff/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: alphapocket-web/bff
+      - run: pnpm test
+        working-directory: alphapocket-web/bff
+
+  # ── V4-β web：Vue3 单测 ───────────────────────────────────────────
+  web-tests:
+    name: web · vitest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: alphapocket-web/web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: alphapocket-web/web
+      - run: pnpm test -- --run
+        working-directory: alphapocket-web/web

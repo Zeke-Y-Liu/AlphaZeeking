@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -14,7 +15,8 @@ for _p in (WORKSPACE_ROOT, FACTORLIB_ROOT):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-ALPHAPOCKET_REPO = Path("/workspace/alphapocket/remote/repo")
+ALPHAPOCKET_REPO = Path(os.environ.get("AP_ALPHA_SNAPSHOT",
+                                       WORKSPACE_ROOT / "alphapocket" / "remote" / "repo"))
 
 # ── 合成小库：3 标的 × 5 交易日，PIT 语义全部可手工推演 ─────────
 # S1：2021-01-06 同日公告 FY2020(2.0) 与 2021Q1(0.6) → 取最新 period(2021Q1)，

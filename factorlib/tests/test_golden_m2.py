@@ -25,7 +25,7 @@ from conftest import DDL_BARS, DDL_DIV, DDL_FUND, DDL_MCAP, DDL_SEC, FACTORLIB_R
 from factorlib.engine import run_factor
 
 # ── G2 合成库 ─────────────────────────────────────────────
-D0 = duckdb.sql("SELECT DATE '2020-12-16'").fetchone()[0]
+D0 = duckdb.sql("SELECT DATE '2020-12-16'").fetchall()[0][0]   # fetchone() 在 duckdb 2.x 已移除
 DTS = [str(D0 + __import__("datetime").timedelta(days=i)) for i in range(24)]
 # DTS[0]=2020-12-16 ... DTS[15]=2020-12-31, DTS[19]=2021-01-04 ... DTS[23]=2021-01-08
 

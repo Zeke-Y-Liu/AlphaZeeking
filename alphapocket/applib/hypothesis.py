@@ -7,7 +7,7 @@
 
 联动（§5.2）
 -----------
-- 因子→假设：[registry.json](file:///workspace/alphapocket/remote/repo/factors/registry.json) 因子条目 ``hypothesis_id``；
+- 因子→假设：``remote/repo/factors/registry.json`` 因子条目 ``hypothesis_id``；
   **draft→active 门禁强制非空**（无来源不激活，CLI 拒绝，无旁路）。
 - 假设→因子：``linked_factors`` 反向可查（``hypothesis.list --factor <id>`` 一键点回来源）。
 - 巡检（M5 8.2）：``weakening/invalid`` 因子自动带出假设生成"假设仍成立吗"待答项；healthy 因子按 20% 抽查。

@@ -11,7 +11,7 @@ T-F1 登记「新浪/东财均无折旧摊销列」→ T-F2 探测修正：东�
 - announce_date 沿用全表统一口径（PIT_LAG_DAYS 保守推，不新增来源口径）；
 - provenance 登记 note 并入 dwd_financial_report 主条目（沿 T-F1 留痕口径）。
 
-运行：``cd alphapocket && /workspace/alphapocket-web/core/.venv/bin/python scripts/m7_fetch_cashflow_em.py``
+运行：``cd alphapocket && ../alphapocket-web/core/.venv/bin/python scripts/m7_fetch_cashflow_em.py``
 """
 from __future__ import annotations
 

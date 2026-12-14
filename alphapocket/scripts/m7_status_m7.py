@@ -18,7 +18,7 @@ val_pe_ttm 既是 V3 估值 5 成员又是 M1 存量（双身份）；唯一实�
 不豁免任何关卡），本表按唯一实体登记，无遗漏项（mom_20d_fl/sig_mom20_rank_fl/
 eps_revise_fl 均不在 V3 §6.2 清单）。
 
-运行：``cd alphapocket && /workspace/alphapocket-web/core/.venv/bin/python scripts/m7_status_m7.py``
+运行：``cd alphapocket && ../alphapocket-web/core/.venv/bin/python scripts/m7_status_m7.py``
 """
 from __future__ import annotations
 
