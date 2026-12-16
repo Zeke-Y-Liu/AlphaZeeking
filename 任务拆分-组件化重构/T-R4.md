@@ -1,5 +1,14 @@
 # 组件化重构-T4 · registry 写保护：覆盖→merge / 用户优先 / orphan 标记
 
+> **口径校正（2026-12-16，以现役代码为准）**：三语义（`merge_registry`/`merge_portfolio`/`merge_bars`）
+> 与 `snapshot_guard` 在 [writeguard.py](../../alphapocket/applib/writeguard.py) 仍在且有 7 个用例覆盖；
+> 但**"快照-恢复"回写侧的 `restore_guard` 已删除**——它依赖的 `MERGE_POLICY_FORMAT`/`merge_by_policy`/
+> `registry_specs` 在现役 `applib/datasets/` 中不存在（import 即失败，且生产零调用方）。
+> 现役写保护链路是：增量合并 `_snapshot_mergeable` + `datasets.merge.apply_policy`，
+> 注册表合并 `engines.base.merge_registry`（`fetch_all` 尾部 L1628-1629）。
+> 遗留：`writeguard.py` 目前**无生产调用方**（仅测试引用），阶段 1 决定"并入 datasets 或删除"。
+> 逐项对照见 [T-R12.md](T-R12.md) §附：跨代用例处置。
+
 ## 目标
 终结 fetch_all 覆盖式写库：registry 合并语义三件套。
 

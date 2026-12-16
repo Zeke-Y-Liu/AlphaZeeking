@@ -1,5 +1,14 @@
 # 组件化重构-T2 · engines/ 包装层落地：三引擎包装器
 
+> **口径校正（2026-12-16，以现役代码为准）**：本文件的交付物 `EngineSpec` / `EngineWrapper` /
+> `validate_input` / `check_output_range` / `ALPHA_SPEC` / `alpha_engine` 在现役 `applib/engines/`
+> 中 **零命中**（`grep -rn "EngineSpec\|EngineWrapper" alphapocket/applib` 无输出）。现役是另一代实现：
+> `BaseEngine` + `AlphaEngine`/`BetaEngine`/`MacroEngine`（`run`/`run_hk_regime`/`signal_events`/
+> `metrics`/`active_ids`/`describe`/`load`）。对应的 4 个跨代用例已删除，其中"公式不搬家"grep 红线
+> 已移植到现役用例（[test_engines_wrap.py](../../alphapocket/tests/test_engines_wrap.py)
+> `test_no_formula_copy_in_engines` / `test_wrappers_delegate_to_factors`）。
+> 逐项对照见 [T-R12.md](T-R12.md) §附：跨代用例处置。本文件正文保留为历史任务记录，验收以现役代码 + CI 为准。
+
 ## 目标
 三引擎（A 微观因子 / B 信号层 / C 宏观流动性）包装器实现：公式原位、包装层只做契约。
 

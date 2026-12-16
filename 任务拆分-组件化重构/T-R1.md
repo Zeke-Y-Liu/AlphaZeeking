@@ -1,5 +1,12 @@
 # 组件化重构-T1 · 架构决策与 engines/ 骨架
 
+> **口径校正（2026-12-16，以现役代码为准）**：本文件记录的 `EngineSpec` / `EngineWrapper` 骨架与
+> `tests/test_engines_base.py`（7 用例）**均不存在**（跨代用例已删，现役覆盖为
+> `test_engines_wrap.py` 的 12 用例）。现役 `applib/engines/base.py` 提供的是
+> `MetricSpec` / `BaseEngine` / registry v2 导出与校验（`export_registry_v2` / `validate_registry` /
+> `load_registry`）+ 注册表写保护合并（`merge_registry` / `apply_metric_change`）。
+> 逐项对照见 [T-R12.md](T-R12.md) §附：跨代用例处置。
+
 ## 目标
 定案组件化架构：公式不搬家原则、engines/ 包装层契约冻结、现状盘点。
 

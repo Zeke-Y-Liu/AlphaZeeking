@@ -3,10 +3,14 @@
 红线：包装器零公式（一行委托）；portfolio_review 输出契约不变（集成层用例在
 test_macro_liquidity.py / test_datasource_merge.py 等处已是安全网）。
 """
+from pathlib import Path
+
 import pytest
 
 from applib import factors as F
 from applib.engines import AlphaEngine, BetaEngine, ENGINES, MacroEngine, get_engine, list_engines
+
+ENGINES_DIR = Path(__file__).resolve().parent.parent / "applib" / "engines"
 
 
 # ── 合成数据（最小充分集）─────────────────────────────────────
@@ -141,3 +145,42 @@ def test_engine_load_reflects_registry_status(tmp_path):
     eng = MacroEngine().load(tmp_path)
     assert "m2_yoy" not in eng.active_ids()
     assert eng.describe()["active_count"] == 12
+
+
+# ── 红线：公式不搬家（零公式复制，公式真源只在 factors.py）──────────────────
+
+FORMULA_FRAGMENTS = ["cs[-21]", "cs[-252]", "sum(w) / n", "ttm_eps(", "industry_neutralize(",
+                     "dim_scores", "_macro_scorer", "shrzgm", "pe_s.append", "hist_c[i - 1]"]
+
+
+def test_no_formula_copy_in_engines():
+    """engines/ 源码不得出现 factors.py 公式体特征片段（自动化 grep 红线）。"""
+    scanned = 0
+    for p in sorted(ENGINES_DIR.glob("*.py")):
+        src = p.read_text(encoding="utf-8")
+        scanned += 1
+        for frag in FORMULA_FRAGMENTS:
+            assert frag not in src, f"公式复制嫌疑：{p.name} 含 {frag!r}"
+    assert scanned >= 5      # 扫描面非空（__init__/base/alpha/beta/macro 等）
+
+
+def test_wrappers_delegate_to_factors(monkeypatch):
+    """委托可观测：包装器 run 落到 factors.compute_* 本体（公式只有一份实现）。"""
+    calls = []
+
+    def _spy(name):
+        origin = getattr(F, name)
+
+        def wrapper(*a, **k):
+            calls.append(name)
+            return origin(*a, **k)
+        return wrapper
+
+    for name in ("compute_alpha", "compute_beta", "compute_macro_liquidity"):
+        monkeypatch.setattr(F, name, _spy(name))
+
+    bars = _bars(60)
+    AlphaEngine().run("600019.SH", bars, _reports(), _dividends())
+    BetaEngine().run("600019.SH", bars)
+    MacroEngine().run(_macro_series())
+    assert calls == ["compute_alpha", "compute_beta", "compute_macro_liquidity"]

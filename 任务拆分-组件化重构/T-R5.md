@@ -1,5 +1,15 @@
 # 组件化重构-T5 · DatasetSpec 声明式数据集规格
 
+> **口径校正（2026-12-16，以现役代码为准）**：本文件写的 `dataset_id=` 形态、`SourceSpec`、
+> `validate_spec` / `load_specs` / `persist_spec` / `merge_by_policy` / `registry_specs` 在现役
+> `applib/datasets/` 中 **零命中**。现役 `DatasetSpec` 字段为
+> `name / path / category / merge_policy / always / duckdb_table / verifications / sources[SourceRef] / status / note`，
+> `all_specs()` 16 条（active 16），入口 `get_spec` / `get_spec_safe`（按名、未命中按路径）/ `register_spec`，
+> 合并分派由 `datasets.merge.apply_policy`（7 策略）承担。
+> 对应的 8 个跨代用例（`test_datasets_spec.py`）已删除，现役覆盖在
+> `test_datasets_registry.py` / `test_merge_policies.py` / `test_datasource_merge.py`。
+> 逐项对照见 [T-R12.md](T-R12.md) §附：跨代用例处置。
+
 ## 目标
 applib/datasets/ 声明式数据集：新增数据集只写声明、不写代码。
 

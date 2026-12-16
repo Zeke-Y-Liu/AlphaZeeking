@@ -1,5 +1,14 @@
 # 组件化重构-T8 · fetch_all(mode=) 三模式显式
 
+> **口径校正（2026-12-16，以现役代码为准）**：现役 `datasource._resolve_mode(mode, incremental_from)`
+> 返回 **str**（`"bootstrap"` / `"incremental"` / `"refresh"`），**没有**告警返回值、**没有**
+> "显式 mode 与 incremental_from 冲突即拒绝"（`mode != incremental` 时静默丢弃 incremental_from，
+> 见 `fetch_all` L1188-1189），也 **没有** `_refresh_window` / `REFRESH_WINDOW_DAYS`。
+> 现役保留的守卫是：非法 mode → `ValueError`；`refresh` 必须给 secid；
+> 破坏性重写守卫（bootstrap/refresh + 显式子集 + 非 `allow_rebuild` → 拒绝，指引 incremental）。
+> `test_fetch_modes.py` 已按上述现役契约改写为 6 个用例（含 2 个新增的守卫用例），
+> 原有"冲突拒绝 / refresh 窗口 / 三模式 diff"用例删除。逐项对照见 [T-R12.md](T-R12.md) §附：跨代用例处置。
+
 ## 目标
 fetch_all 三模式显式化：bootstrap / incremental / refresh，消灭隐式默认行为。
 

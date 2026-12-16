@@ -180,22 +180,25 @@ make test-e2e    # Playwright（T7.1：剧本 A/B + 409/429/401 分支）
 > ⚠️ **core pytest 会写/清默认库**（`.env` 的 `AP_DATABASE_URL` 指向的库）：`test_migrations.py`
 > 会 `drop_all` 全部表。存有真实 job/runs 历史的库请按 **§6.2 独立测试库** 跑，勿直接 `make test-core`。
 
-**当前实测结果**（2026-10-10，PG 16 + Redis 7 就绪，core 走 §6.2 独立库；
-含引擎组件化重构 T-R1~T-R12 总验收）：
+**当前实测结果**（2026-12-16，纯 CI 口径：Python 3.13 venv + 无 PG/Redis/外网，
+口径校正后重测；旧表 2026-10-10 的 α 226 / core 188 / web 100 已作废）：
 
 | 项 | 结果 |
 | --- | --- |
-| α 内核 `pytest tests/` | **226 passed**（T-R1~T-R11 各任务新增用例后递增） |
-| core `ruff check app tests` | 通过 |
-| core `pytest` | **188 passed / 3 skipped**（跳过项为需 `AP_NET_TESTS=1` 的外网用例） |
-| bff `eslint` | 通过 |
-| bff `jest` | 9 suites / **41 passed** |
-| bff `nest build` | 通过 |
-| web `eslint` | 通过 |
-| web `vitest` | 17 files / **100 passed** |
-| web `vite build` | 通过 |
-| core OpenAPI 契约快照 | 20 端点冻结，通过 |
-| `make test-e2e` | **7 passed**（夹具驱动，不依赖外网/后端） |
+| α 内核 `pytest --co` | **664 collected / 0 error** |
+| α 内核 `pytest -q` | **598 passed / 21 failed / 44 skipped / 1 error**（存量红灯，见下） |
+| core `ruff check app tests` | 通过（真错误规则集 E9,F63,F7,F82,F811,F821） |
+| core `pytest --co` | **203 collected / 0 error** |
+| core `pytest` | **85 passed / 118 skipped**（skip 全为 PG/Redis 不可达，逐条带原因） |
+| bff `eslint` / `jest` | 通过 / 9 suites **41 passed** |
+| web `eslint` / `vitest` | 通过 / 19 files **109 passed** |
+| core OpenAPI 契约快照 | 通过（随 85 passed 内） |
+| `make test-e2e` | 未复测（需全栈 + Chrome；本环境无 docker/PG） |
+
+> α 存量红灯的成因已分类登记（① sandbox 未 bootstrap → 14 failed + 1 error；
+> ② `run_backtest(rule_fn=…)` 未回传 `rule_fn`/`rule` 键 → 6 failed；③ 未装 `akshare` → 1 failed；
+> 详见 `架构梳理与改造建议.md`「阶段 0 执行结果」）。CI 中 `kernel-tests` / `factorlib-tests`
+> 为 `continue-on-error`，collection 才是门禁；阶段 1 收敛后转门禁。
 
 PG/Redis 未就绪时，core 中依赖数据库的用例会整体 `skip`（不判失败），以便纯 CI 环境仍绿。
 
@@ -249,8 +252,9 @@ cd core && AP_DATABASE_URL=postgresql+psycopg://ap:ap@localhost:5432/ap_test \
   PYTHONPATH=/workspace/alphapocket ./.venv/bin/python -m pytest -q
 ```
 
-实测：独立库 **188 passed / 3 skipped**（与主库结果一致），主库 `ap` 的
-jobs/runs/verify_results 行数零变化。
+实测（2026-12-16 纯 CI 口径，本机无 PG/Redis）：**85 passed / 118 skipped**（skip 均为
+"PostgreSQL 不可达"类，逐条带原因）。独立库口径需 PG 就绪后按本节复测并覆盖此行——
+历史值 188 passed / 3 skipped 系旧会话 + 旧测试集，已作废。
 
 **已在主库跑过测试之后**：历史记录不可恢复（无备份时）；恢复演示态用
 `make seed-local`（seed 幂等）。
@@ -325,62 +329,64 @@ MCP factor.macro # 工具面：读同一 payload → compute_macro_liquidity（�
 - **扩展位**：D2/D3 补 `dr007` / `repo_tier_007` / `m1_m2_gap`（macro 12→16 指标）→ M7。
 - e2e 夹具就位但 chromium 实跑受阻（T-C7 登记），单测已覆盖同一渲染分支。
 
-## 10. 引擎配置注入与版本绑定（T-R3 · 处置口径）
+## 10. 引擎配置注入与版本绑定（现役口径 · 口径校正 2026-12-16）
 
-- **配置位置**：`sandbox/repo/config/engines.json`（或进程内 dict），形态
-  `{engine_id: {params, enabled, registry_version}}`；缺文件/缺条目 → 走函数签名
-  默认并输出 `_config_warnings`（不静默）。
-- **注入顺序**：显式入参 > `config.params` > compute_x 函数签名默认；注入经包装层
-  `__call__(args, config=...)`，不得绕过 T-R1/T-R2 契约（校验/位范围/provenance 全程生效）。
-- **版本绑定**：配置 `registry_version` 与 `ENGINE_REGISTRY_VERSION`（engines/base.py，
-  当前 `v1`）核对。**不符 → `_version_warning` 显式登记：结果照常产出、不静默、不阻断**
-  （已知遗留观察「版本不符、结果正确产出」即此口径，与引擎C 00-总览 §8 双向引用）。
-- **处置**：版本不符出现后 → 1) 核对配置文件的 registry_version 是否过期；
-  2) 若为引擎集/契约变更 → bump base.py 常量（M1 注册中心建立后改由 registry 提供）；
-  3) 对齐后重跑该评估 run，`_version_warning` 消失即为处置完成。
-- **停用**：`enabled: false` → 包装器返回 `status=disabled`（不进公式）；
-  报告/工具层对该引擎输出的消费方须处理 disabled 形态（T-R11 回归面覆盖）。
+> 本节旧版（`sandbox/repo/config/engines.json` + `_config_warnings` + `_version_warning`）
+> 描述的是**另一代实现**，现役代码中不存在（`grep -rn "engines.json\|_version_warning" alphapocket/applib` 零命中）。
 
-## 11. 数据同步三模式（T-R8 · `ap fetch --mode`）
+- **配置位置**：`<ws>/sandbox/repo/factors/registry.json`（注册表 **v2**，`version == 2`），
+  三引擎参数分别在 `engines.alpha`（`weights` / `anchors` / `metrics[].status`）、
+  `engines.beta`（`defaults` / `signals`）、`engines.macro`（`market_weights` / `dim_weights`）。
+- **注入顺序**：显式入参 > 注册表条目 > `compute_x` 函数签名默认；注入由
+  `AlphaEngine._inject` / `BetaEngine` / `MacroEngine.run` 完成，公式仍在 `factors.compute_*`（零公式复制）。
+- **版本绑定**：`load_registry` 对「文件缺失 / JSON 损坏 / `version != 2` / 校验失败」四类情形
+  **一律 WARNING + 回退内置默认**（`engines/base.py` L355-377）——确定性降级，不是"告警但仍用盘上值"。
+- **处置**：降级告警出现后 → 1) 看 `WARNING` 文案确认是缺失/损坏/版本不符/校验失败哪一类；
+  2) 版本不符（v1 旧文件）→ 用 `export_registry_v2()` 重建或由 `ap fetch` 尾部 `merge_registry` 迁移；
+  3) 校验失败 → 按 `validate_registry` 报错逐条修条目；4) 重跑评估，WARNING 消失即处置完成。
+- **停用指标**：registry 条目 `status: "inactive"` → 该指标不参与计算（`active_ids()` 排除），
+  条目仍在文件内（软删，可 `engine.metrics.update` 复活）。
 
-- **bootstrap**：全量重建（首次落地/灾后重建；rmtree + 全量拉取 + restore_guard 回写）。
-- **incremental**：日常同步；不 rmtree（单数据集拉取失败 → 旧文件保留）；
-  `incremental_from` 缺省时**自动从库内各标的最末 dt 推导起点**；K 线走 union_bars 合并。
-- **refresh**：合并式刷新——**替换最近 5 个交易日（7 自然日窗口）而非整体覆盖**，
-  同 dt 新值覆盖=点位修正，历史不动；用于数据源修正回填后的定点刷新。
-- **缺省（不传 --mode）**：按参数推导（有 incremental_from → incremental，否则 bootstrap）
-  并输出 `mode_warning` 告警（防误触覆盖）；建议生产路径全部显式传 mode。
-- **冲突拒绝**：`--mode bootstrap/refresh` 与显式 incremental_from 同传 → ValueError
-  （窗口自定，防旁路覆盖）。模式与起点写入 `provenance.mode/mode_source` 可追溯。
+## 11. 数据同步三模式（现役 `ap fetch --mode` · 口径校正 2026-12-16）
 
-## 12. registry 写保护与 orphan 处置（T-R4/T-R7 · 三语义）
+- **bootstrap**：整体重建 + 全量拉取（rmtree 后重写；`incremental_from` 被忽略）。
+- **incremental**：日常同步；不 rmtree（单数据集拉取失败 → 旧文件保留）；拉取前
+  `_snapshot_mergeable` 取走可合并数据集快照，拉完按 `spec.merge_policy` 经
+  `datasets.merge.apply_policy` 合并（K 线 `bars_union` 同 dt 新值覆盖=点位修正、历史保留）。
+- **refresh**：重建 + 指定标的窗口重拉（**必须给 secid**，无 7 自然日窗口常量——
+  旧口径的 `_refresh_window` / `REFRESH_WINDOW_DAYS` 不存在），不合并，强制重取。
+- **缺省（不传 --mode）**：`_resolve_mode(None, incremental_from)` 推导——有 `incremental_from`
+  → incremental，否则 bootstrap；**不产出告警字段**（旧口径 `mode_warning` 作废），建议生产路径显式传 mode。
+- **守卫**：非法 mode → `ValueError`；`refresh` 无 secid → `ValueError`；
+  **破坏性重写守卫**：bootstrap/refresh + 显式 universe 子集 + 未 `allow_rebuild` → `ValueError`
+  （指引走 incremental）。显式 mode 与 incremental_from 同传**不报错**（非 incremental 时静默丢弃该参数）。
 
-- **三语义**：① 覆盖→merge（机器拉取不再整文件覆盖用户登记）；② 用户改动优先
-  （条目字段冲突保用户值；`MACHINE_FIELDS = {version, universe, type, horizon_days}`
-  为机器字段新胜——边界见 [writeguard.py](../../alphapocket/applib/writeguard.py)）；
-  ③ orphan 标记不物理删（消失条目加 `orphan: true` + `orphaned_at`，可审计可恢复）。
-- **守护面**（GUARDED_RELS，快照-恢复守护）：`factors/registry.json`、
-  `portfolio/cn4.json`、`portfolio/multi5.json`、`market/daily_bars.json`、
-  `market/daily_bars_raw.json`、`market/cross_check_tx.json`；财务/分红/日历/市值/宏观
-  为上游全量重拉（覆盖=修正），不入守护面。
-- **orphan 处置**：orphan 条目默认保留在文件内（不参与计算但可查询）；
-  人工确认废弃后可物理删除（删前建议 `ap` 外部留档）；恢复 = 下一轮拉取重现即自动去 orphan。
-- **合并策略单点**：merge 逻辑一律委托 [datasets](../../alphapocket/applib/datasets/__init__.py)
-  的 MERGE_POLICY_FN 注册表（overwrite / union_bars / registry_merge / portfolio_merge /
-  carry_old），restore_guard 落盘格式由 MERGE_POLICY_FORMAT 声明；新增策略只注册表，不得私造第二实现。
+## 12. registry 写保护与 orphan 处置（三语义 · 口径校正 2026-12-16）
 
-## 13. data_missing 检测（T-R10 · 提示不阻断，与门禁失败语义的显式区别）
+- **三语义**（[writeguard.py](../../alphapocket/applib/writeguard.py)，`test_writeguard.py` 7 passed）：
+  ① 覆盖→merge；② 用户改动优先（`MACHINE_FIELDS = {version, universe, type, horizon_days}`
+  为机器字段新胜）；③ orphan 标记不物理删（`orphan: true` + `orphaned_at`）。
+- **守护面**（GUARDED_RELS）：`factors/registry.json`、`portfolio/cn4.json`、`portfolio/multi5.json`、
+  `market/daily_bars.json`、`market/daily_bars_raw.json`、`market/cross_check_tx.json`；
+  财务/分红/日历/市值/宏观为上游全量重拉（覆盖=修正），不入守护面。
+- **orphan 处置**：orphan 条目保留在文件内（不参与计算但可查询）；确认废弃后可物理删除；下一轮拉取重现即自动去 orphan。
+- **合并策略单点**：`applib/datasets/merge.py` 的 7 策略
+  （`replace` / `bars_union` / `new_nonempty` / `set_union` / `fill_missing` / `carry_old` / `registry_merge`）
+  + `apply_policy` 单一分派；新增策略改这里，不得私造第二实现。
+- **回写链路（现役）**：`fetch_all` 增量段 `_snapshot_mergeable` + `apply_policy`；
+  注册表 `engines.base.merge_registry`（`datasource.py` L1628-1629）。
+  **`restore_guard` 已删除**（依赖的 `MERGE_POLICY_FORMAT` / `merge_by_policy` / `registry_specs` 均不存在），
+  `writeguard.py` 目前无生产调用方（技术债：阶段 1 并入 datasets 或删除）。
 
-- **入口**：MCP 工具 `data.missing`（stale_days 可调，缺省 7）→
-  [check_data_missing](../../alphapocket/applib/datasets/__init__.py) 单点检测。
-- **驱动源**：DatasetSpec.validation 声明（`required_keys` / `min_rows` / `as_of_field`）；
-  新增数据集在 registry.json 写声明即自动接入检测（零代码）。
-- **severity**：missing(4) > invalid(3) > incomplete(2) > stale(1) > ok(0)，
-  单数据集只返回最严重 status 与 reason。
-- **红线（透明降级）**：检测结果只产提示、**不抛异常、不阻断评估流程、不进门禁**——
-  web 黄条 / 引擎C unavailable 灰条同语义消费。与行情门禁 data_risk 的失败语义
-  （可阻断、可 FAIL）显式区别：数据缺失 → 提示可见 + 结果标注 unavailable/降级，流程继续。
-- **全量缺失也安全**：空仓/全缺场景返回结构化结果（summary 计数 + semantics 自描述），不失败。
+## 13. data_missing 检测（**未交付** · 口径校正 2026-12-16）
+
+> MCP 工具 `data.missing` 与 `check_data_missing` 在现役 `applib/` 中零命中，本节的检测/提示通道
+> 属规划项，**不可按本节操作**。对应 10 个跨代用例已删除（见 T-R12 §附）。
+
+- 现役可用的替代物：`DatasetSpec.verifications`（每数据集的关键校验声明）+
+  `datasets.get_spec_safe(name, path)`（按名/路径查 spec，未注册返回 None，不抛）。
+- 若需"提示不阻断"的检测通道：按上述两者新写实现并注册 MCP 工具，**不要**按旧节的
+  `DatasetSpec.validation` / severity 表实现（该字段不存在）。
 
 ## 14. AP-Checkpoint 快速启动（T2/T3/T4 落地记录）
 

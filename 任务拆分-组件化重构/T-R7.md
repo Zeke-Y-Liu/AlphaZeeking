@@ -1,5 +1,13 @@
 # 组件化重构-T7 · merge_policy 六改单收敛
 
+> **口径校正（2026-12-16，以现役代码为准）**：现役收敛结果是
+> `applib/datasets/merge.py` 的 7 个策略（`replace` / `bars_union` / `new_nonempty` / `set_union` /
+> `fill_missing` / `carry_old` / `registry_merge`）+ `apply_policy(spec, old, new)` 单一分派；
+> 本文件写的 `merge_by_policy` / `KNOWN_MERGE_POLICIES` / `MERGE_POLICY_FN` / `MERGE_POLICY_FORMAT`
+> 与 `restore_guard` 的 spec 驱动回写 **均不存在**（后者已从 `writeguard.py` 删除）。
+> 对应的 9 个跨代用例（`test_merge_convergence.py`）已删除，现役覆盖在 `test_merge_policies.py` +
+> `test_datasource_merge.py`。逐项对照见 [T-R12.md](T-R12.md) §附：跨代用例处置。
+
 ## 目标
 六处散落的合并实现收敛为单一 merge_policy 参数化机制。
 

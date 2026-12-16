@@ -1,7 +1,12 @@
 # T-R1 · 现状盘点与架构决策（组件化重构 · 本会话批次 2 起点）
 
-> 入库可追溯（T-R1 红线）：本文档为组件化重构的架构单一事实源；后续任务不得推翻既定契约，
-> 修订须在本文档登记。盘点基线 = 提交 `009624d`（引擎C 8/8 收口后，α 83 / core 180+12s / web 99）。
+> **口径校正（2026-12-16，以现役代码为准）**：本文件的 §3「engines/ 契约冻结」列出的
+> `EngineWrapper` / `EngineSpec` / `validate_input` / `check_output_range` / `_prov` / `_range_warnings`
+> 在现役 `applib/engines/` 中 **零命中**（`test_engines_base.py` 等 3 个跨代用例文件已删除）。
+> 现役契约是 `BaseEngine` 三引擎（`run`/`run_hk_regime`/`signal_events`/`metrics`/`active_ids`/`describe`/`load`），
+> 其中只有「契约 1 委托（零公式复制）」被保留并由 `test_engines_wrap.py` 机械守住
+> （`test_no_formula_copy_in_engines` + `test_wrappers_delegate_to_factors`）。
+> 本文件保留为历史盘点记录，验收以现役代码 + CI 为准；逐项对照见 [T-R12.md](T-R12.md) §附。
 
 ## 1. 现状盘点（文件 + 函数级定位）
 

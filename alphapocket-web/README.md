@@ -81,14 +81,19 @@ make test && make test-e2e
 
 ## 当前验收状态
 
+> 下表为 **2026-12-16 实测**（纯 CI 口径：Python 3.13 venv + 无 PG/Redis/外网）。
+> 旧值 core 163 / bff 39 / web 86 已作废；α 与 factorlib 的数字见仓库根
+> [架构梳理与改造建议.md](../架构梳理与改造建议.md)「阶段 0 执行结果」。
+
 | 项 | 结果 |
 | --- | --- |
-| core `pytest` | 163 passed / 1 skipped（跳过项需 `AP_NET_TESTS=1` 外网） |
-| bff `jest` | 9 suites / 39 passed |
-| web `vitest` | 16 files / 86 passed |
+| core `pytest --co` | 203 collected / 0 error |
+| core `pytest`（无 PG/Redis） | 85 passed / 118 skipped（skip 全为连库不可达，逐条带原因） |
+| bff `jest` | 9 suites / 41 passed |
+| web `vitest` | 19 files / 109 passed |
 | `vite build` / `nest build` | 通过 |
-| core OpenAPI 契约快照 | 20 端点冻结，通过 |
-| `make test-e2e` | 7 passed（夹具驱动，不依赖外网/后端） |
+| core OpenAPI 契约快照 | 20 端点冻结，通过（随 85 passed 内） |
+| `make test-e2e` | 未复测（需全栈 + Chrome；本环境无 docker/PG） |
 
 E2E 默认经 CDP 复用既有 Chrome（无外网也能跑）：
 

@@ -1,5 +1,12 @@
 # 组件化重构-T6 · 存量数据集声明式迁移
 
+> **口径校正（2026-12-16，以现役代码为准）**：本文件的核心证据 `MIGRATION_LOG`（15 条）
+> 与 `registry_specs()` 在现役 `applib/datasets/` 中 **不存在**。现役迁移面是
+> `specs_market.py` / `specs_dim.py` / `specs_factors.py` 三组声明，合计 `all_specs()` **16 条**（active 16），
+> 由 `active_specs()` 派生 `_MERGEABLE` 快照面（`datasource.py` L1044 附近）。
+> 对应的跨代用例（`test_datasets_spec.py` 的 MIGRATION_LOG 用例）已删除。
+> 逐项对照见 [T-R12.md](T-R12.md) §附：跨代用例处置。
+
 ## 目标
 全部存量数据集硬编码定义迁至 DatasetSpec，落盘产物零变化。
 

@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from applib.writeguard import (GUARDED_RELS, merge_bars, merge_portfolio,
-                               merge_registry, restore_guard, snapshot_guard)
+                               merge_registry, snapshot_guard)
 
 MACHINE_BASE = {"factors": [
     {"id": "mom_12_1", "name": "12-1月动量", "type": "alpha", "status": "active",
@@ -94,45 +94,16 @@ def test_merge_bars_keeps_secids_not_in_this_run():
     assert out["0700.HK"] == old["0700.HK"] and info["kept_secids"] == ["0700.HK"]
 
 
-# ── 快照-恢复端到端：模拟 fetch_all rmtree 重建 → 用户字段/历史逐项保留 ────
-def test_snapshot_restore_end_to_end(tmp_path):
+# ── 快照：rmtree 前抢救守护面（合并回写路径见 datasource + datasets.apply_policy）──
+def test_snapshot_guard_collects_guarded_files_and_skips_broken(tmp_path):
     repo = tmp_path / "repo"
     (repo / "factors").mkdir(parents=True)
-    (repo / "portfolio").mkdir()
     (repo / "market").mkdir()
-    reg = {**MACHINE_BASE, "factors": [{**MACHINE_BASE["factors"][0], "status": "paused"},
-                                       *MACHINE_BASE["factors"][1:]]}
-    (repo / "factors/registry.json").write_text(json.dumps(reg, ensure_ascii=False), encoding="utf-8")
-    bars = {"600519.SH": [_bar("2024-01-02", 10.0), _bar("2024-01-03", 10.5, 0.05)]}
-    (repo / "market/daily_bars.json").write_text(json.dumps(bars), encoding="utf-8")
+    (repo / "factors/registry.json").write_text(
+        json.dumps(MACHINE_BASE, ensure_ascii=False), encoding="utf-8")
+    (repo / "market/daily_bars.json").write_text("not-json{", encoding="utf-8")   # 损坏=缺失
 
     snap = snapshot_guard(repo)
-    assert set(snap) == {"factors/registry.json", "market/daily_bars.json"}
-
-    # 模拟 fetch_all：rmtree 重建 + 机器覆盖写（增量窗只有 1 天）
-    import shutil
-    shutil.rmtree(repo)
-    (repo / "factors").mkdir(parents=True)
-    (repo / "market").mkdir()
-    (repo / "factors/registry.json").write_text(json.dumps(MACHINE_BASE, ensure_ascii=False), encoding="utf-8")
-    (repo / "market/daily_bars.json").write_text(json.dumps({"600519.SH": [_bar("2024-01-04", 11.0)]}), encoding="utf-8")
-
-    summary = restore_guard(repo, snap)
-    reg2 = json.loads((repo / "factors/registry.json").read_text(encoding="utf-8"))
-    by = {f["id"]: f for f in reg2["factors"]}
-    assert by["mom_12_1"]["status"] == "paused"                # 用户字段逐项保留（DoD 1）
-    bars2 = json.loads((repo / "market/daily_bars.json").read_text(encoding="utf-8"))
-    assert [r["dt"] for r in bars2["600519.SH"]] == ["2024-01-02", "2024-01-03", "2024-01-04"]
-    assert len(bars2["600519.SH"]) == 3                        # 增量同步不丢历史（DoD 3）
-    assert summary["factors/registry.json"]["user_fields_kept"] and \
-           summary["factors/registry.json"]["orphaned"] == []
-    assert summary["market/daily_bars.json"]["dt_total"] == 3
-
-
-def test_restore_guard_skips_missing_and_broken(tmp_path):
-    repo = tmp_path / "repo"
-    (repo / "factors").mkdir(parents=True)
-    (repo / "factors/registry.json").write_text("not-json{", encoding="utf-8")   # 损坏=缺失
-    snap = {"factors/registry.json": {"factors": [{"id": "x", "status": "paused"}]}}
-    summary = restore_guard(repo, snap)                        # 机器产出缺/坏 → 旧内容不回写、不炸
-    assert summary == {}
+    assert set(snap) == {"factors/registry.json"}          # 损坏文件按缺失处理，不炸
+    assert snap["factors/registry.json"]["factors"][0]["id"] == "mom_12_1"
+    assert snapshot_guard(tmp_path / "absent") == {}       # 空 repo → 空快照

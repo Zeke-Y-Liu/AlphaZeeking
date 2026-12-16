@@ -48,5 +48,7 @@
 
 - `actor`：操作发起方标识（默认 `"mcp"`），仅入留痕不参与逻辑。
 - 所有写操作同步登记 `registry.operations`（**不可关闭**）；审计链随 registry.json 进 git。
-- 与拉取合并的边界：工具写在 local_repo；`ap fetch` 覆盖写后由 writeguard.registry_merge
-  合并（机器字段新胜 / 用户字段保留）——单测 `test_write_protection_pipeline_after_tool_ops` 锁定。
+- 与拉取合并的边界：工具写在 local_repo；`ap fetch` 覆盖写后由
+  `engines.base.merge_registry`（`datasource.py` L1628-1629）合并（机器字段新胜 / 用户字段保留）。
+  旧口径的 `writeguard.registry_merge` 与 `test_write_protection_pipeline_after_tool_ops`
+  **均不存在**（后者随跨代用例删除），该链路当前无自动化覆盖（T-R12 §附 · 缺口登记）。

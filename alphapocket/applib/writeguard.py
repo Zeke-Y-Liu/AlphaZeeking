@@ -1,9 +1,9 @@
 """registry 写保护三语义（组件化 T-R4）：覆盖→merge / 用户改动优先 / orphan 标记。
 
 根治 fetch_all 覆盖式写库（T-R1 盘点 L781 rmtree + _reg 直接覆盖写）：
-- 快照-恢复守护：rmtree 前 ``snapshot_guard`` 抢救用户登记面与历史 K 线，
-  拉取完成后 ``restore_guard`` 合并回写——fetch_all 主体零改动（架构决策：
-  守护层加契约而非重写数据流）。
+- 快照守护：rmtree 前 ``snapshot_guard`` 抢救用户登记面与历史 K 线。合并回写
+  侧由现役链路承接——``fetch_all`` 增量段走 ``datasets.merge.apply_policy``，
+  注册表走 ``engines.base.merge_registry``（先取走盘上 registry 再整体重建）。
 - 三语义：
   1. **覆盖→merge**：``merge_registry`` / ``merge_portfolio``（条目级字段合并）、
      ``merge_bars``（K 线 union：同 dt 新值覆盖=点位修正，旧 dt 保留=历史不丢）。
@@ -22,8 +22,8 @@ import datetime as _dt
 import json
 from pathlib import Path
 
-__all__ = ["GUARDED_RELS", "snapshot_guard", "restore_guard",
-           "merge_registry", "merge_portfolio", "merge_bars"]
+__all__ = ["GUARDED_RELS", "snapshot_guard", "merge_registry", "merge_portfolio",
+           "merge_bars"]
 
 # 机器维护字段（新值胜出）；其余字段用户改动优先
 MACHINE_FIELDS = frozenset({"version", "universe", "type", "horizon_days"})
@@ -144,37 +144,3 @@ def merge_bars(old: dict, new: dict) -> tuple[dict, dict]:
             info["kept_secids"].append(s)
     info["kept_secids"].sort()
     return out, info
-
-
-# ── 恢复回写（T-R7 收敛：合并分派 spec.merge_policy 单一机制）───────────────
-def restore_guard(repo: Path, snap: dict) -> dict:
-    """fetch_all 写库完成后调用：守护面逐文件合并回写 → 返回合并信息（审计）。
-
-    T-R7 收敛：合并函数 / 落盘格式 / summary 组装全部由 datasets 注册表驱动——
-    ``GUARDED_RELS`` 逐项经 ``registry_specs()`` 反查 spec → ``merge_by_policy``；
-    writeguard 三个 merge 函数保持唯一实现（注册表委托回本模块，零第二实现）。
-    行为等价锚点：registry/portfolio 缩进 2 且 info 进 summary、bars 紧凑且
-    summary 含 dt_total、``_merge`` 键不落盘（T-R4 语义逐字段不变）。
-    """
-    from .datasets import MERGE_POLICY_FORMAT, merge_by_policy, registry_specs
-    by_path = {s.path: s for s in registry_specs().values()}
-    summary: dict[str, dict] = {}
-    for rel, old in snap.items():
-        p = repo / rel
-        new = _read_json(p)
-        if new is None or not p.exists():
-            continue                                    # 本次未产出该文件 → 旧内容保持
-        spec = by_path.get(rel)
-        if spec is None:                                # 守护面未声明 → 显式登记不静默
-            summary[rel] = {"unspecified": True,
-                            "note": "守护面文件无 DatasetSpec 声明，跳过合并（登记待补）"}
-            continue
-        merged, info = merge_by_policy(spec, new, old)
-        fmt = MERGE_POLICY_FORMAT.get(spec.merge_policy, {})
-        if fmt.get("summary") == "bars":                # bars 类：紧凑落盘 + dt_total
-            summary[rel] = {**info, "dt_total": sum(len(v) for v in merged.values())}
-            p.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
-        else:                                           # registry/portfolio/carry_old：缩进 2
-            summary[rel] = info
-            p.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
-    return summary
