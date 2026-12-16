@@ -14,8 +14,8 @@ import pytest
 
 from applib import backtest as BT
 from applib.factor_backtest import run_factor_backtest
-from factorlib import load_factor, set_status
-from factorlib.materialize import materialize
+from applib.flkit import load_factor, set_status
+from applib.flkit.materialize import materialize
 
 PKG_ROOT = Path(__file__).resolve().parents[1]
 STRATEGY_DIR = PKG_ROOT / "sandbox" / "repo" / "strategies"
@@ -346,7 +346,7 @@ def test_vwap_clean_fill_all_vwap(m5):
 
 # ── 三大内置策略 YAML（池准入 + approx 披露在档）──────────
 def _pkg_yaml(fid: str) -> Path:
-    import factorlib.registry as R
+    import applib.flkit.registry as R
     return sorted((Path(R.__file__).parent / "defs").rglob(f"{fid}.yaml"))[0]
 
 

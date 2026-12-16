@@ -9,10 +9,10 @@ from __future__ import annotations
 import duckdb
 import pytest
 
-from factorlib import load_factor, set_status
-from factorlib.audit import pit_audit
-from factorlib.materialize import materialize, query
-from factorlib.registry import resolve_backtest_start
+from applib.flkit import load_factor, set_status
+from applib.flkit.audit import pit_audit
+from applib.flkit.materialize import materialize, query
+from applib.flkit.registry import resolve_backtest_start
 
 FIDS = ("val_pe_ttm", "mom_20d_fl", "sig_mom20_rank_fl", "eps_revise_fl")
 

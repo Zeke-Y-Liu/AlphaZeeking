@@ -3,7 +3,7 @@
 前置：m7_fetch_cashflow_em.py 已补拉 dep_amort；dim/market_cap.json 51 标的周频市值就位。
 动作：
   1) bump val_pe_ttm 1.0.0→1.1.0（sandbox/repo 状态真源；v1.0.0 物化行冻结只读）
-  2) factorlib.prepare：remote/repo → sandbox/data/fl.duckdb（幂等）
+  2) applib.flkit.prepare：remote/repo → sandbox/data/fl.duckdb（幂等）
   3) full 物化 val_pe_ttm（yaml 已升 1.1.0）+ 新 4 估值因子（val_pb_lf/val_ps_ttm/
      val_ev_ebitda/val_div_yield，假设 H-0007..H-0010 绑定）
   4) 数据质量核对：各因子覆盖量级 / NULL 行为 / lineage 登记
@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-REPO = ROOT / "remote" / "repo"           # 物化数据面（defs 回落包内 factorlib/defs）
+REPO = ROOT / "remote" / "repo"           # 物化数据面（defs 回落包内 applib/flkit/defs）
 SB_REPO = ROOT / "sandbox" / "repo"       # 状态真源 + hypothesis/registry.json
 DB = ROOT / "sandbox" / "data" / "fl.duckdb"
 NEW = ("val_pb_lf", "val_ps_ttm", "val_ev_ebitda", "val_div_yield")
@@ -28,13 +28,13 @@ NEW = ("val_pb_lf", "val_ps_ttm", "val_ev_ebitda", "val_div_yield")
 def main() -> int:
     import duckdb
 
-    from factorlib.materialize import materialize
-    from factorlib.prepare import prepare
-    from factorlib.registry import bump_version, load_factor
+    from applib.flkit.materialize import materialize
+    from applib.flkit.prepare import prepare
+    from applib.flkit.registry import bump_version, load_factor
 
     t0 = time.time()
     print("[1/4] bump val_pe_ttm 1.0.0 -> 1.1.0（TTM 累计口径消费端修正；幂等）")
-    from factorlib.registry import load_factor as _lf
+    from applib.flkit.registry import load_factor as _lf
     cur = _lf(SB_REPO, "val_pe_ttm").version
     if cur == "1.1.0":
         print(f"      已处于 1.1.0，跳过")

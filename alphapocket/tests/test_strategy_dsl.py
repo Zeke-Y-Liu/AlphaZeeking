@@ -19,7 +19,7 @@ _DAY = "2026-10-11"
 
 # ── 造数助手 ─────────────────────────────────────────────
 def _pkg_yaml(fid: str) -> Path:
-    import factorlib.registry as R
+    import applib.flkit.registry as R
     return sorted((Path(R.__file__).parent / "defs").rglob(f"{fid}.yaml"))[0]
 
 
@@ -218,7 +218,7 @@ composite: {top_n: 3, method: [equal]}
 
 
 def test_pool_gate_reject_invalid_health(tmp_path):
-    from factorlib.registry import set_health
+    from applib.flkit.registry import set_health
     repo = _active_repo(tmp_path)
     set_health(repo, "val_pe_ttm", "invalid", as_of=_DAY)
     with pytest.raises(StrategyError, match="invalid"):

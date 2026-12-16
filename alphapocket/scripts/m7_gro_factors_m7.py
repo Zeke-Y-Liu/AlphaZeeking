@@ -2,7 +2,7 @@
 
 前置：T-F1 财报序列 2017 起拉取（yoy 2018Q1 / cagr_3y·stability 2020Q1-2020Q2 起有值）。
 动作（幂等）：
-  1) factorlib.prepare：remote/repo → sandbox/data/fl.duckdb（重建 fl_* 输入表）
+  1) applib.flkit.prepare：remote/repo → sandbox/data/fl.duckdb（重建 fl_* 输入表）
   2) full 物化 4 成长因子（假设 H-0016..H-0019 绑定）
   3) 数据质量核对：覆盖量级 / 量纲分位 / 预热锚点（2021-01 截面四因子覆盖 >0）
      / np_yoy 负净利置空计数披露（金融/周期股负净利占比，如实计数）
@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-REPO = ROOT / "remote" / "repo"           # 物化数据面（defs 回落包内 factorlib/defs）
+REPO = ROOT / "remote" / "repo"           # 物化数据面（defs 回落包内 applib/flkit/defs）
 DB = ROOT / "sandbox" / "data" / "fl.duckdb"
 GRO4 = ("gro_rev_yoy", "gro_np_yoy", "gro_rev_cagr_3y", "gro_stability")
 
@@ -26,9 +26,9 @@ GRO4 = ("gro_rev_yoy", "gro_np_yoy", "gro_rev_cagr_3y", "gro_stability")
 def main() -> int:
     import duckdb
 
-    from factorlib.materialize import materialize
-    from factorlib.prepare import prepare
-    from factorlib.registry import load_factor
+    from applib.flkit.materialize import materialize
+    from applib.flkit.prepare import prepare
+    from applib.flkit.registry import load_factor
 
     t0 = time.time()
     print(f"[1/3] prepare {REPO} -> {DB}")

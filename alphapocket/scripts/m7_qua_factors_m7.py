@@ -3,7 +3,7 @@ qua_ocf_to_np / qua_debt_to_asset）。
 
 前置：T-F1 扩展科目已落位（ocf / cost_of_sales）；prepare TTM 阶梯已扩 ttm_ocf/ttm_cost。
 动作（幂等）：
-  1) factorlib.prepare：remote/repo → sandbox/data/fl.duckdb（重建 fl_dws_financial_ttm 含新列）
+  1) applib.flkit.prepare：remote/repo → sandbox/data/fl.duckdb（重建 fl_dws_financial_ttm 含新列）
   2) full 物化 5 质量因子（假设 H-0011..H-0015 绑定）
   3) 数据质量核对：覆盖量级 / 量纲分位 / gross_margin 缺口披露（金融行业无营业成本）
 
@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-REPO = ROOT / "remote" / "repo"           # 物化数据面（defs 回落包内 factorlib/defs）
+REPO = ROOT / "remote" / "repo"           # 物化数据面（defs 回落包内 applib/flkit/defs）
 DB = ROOT / "sandbox" / "data" / "fl.duckdb"
 QUA5 = ("qua_roe_ttm", "qua_gross_margin", "qua_accruals",
         "qua_ocf_to_np", "qua_debt_to_asset")
@@ -27,9 +27,9 @@ QUA5 = ("qua_roe_ttm", "qua_gross_margin", "qua_accruals",
 def main() -> int:
     import duckdb
 
-    from factorlib.materialize import materialize
-    from factorlib.prepare import prepare
-    from factorlib.registry import load_factor
+    from applib.flkit.materialize import materialize
+    from applib.flkit.prepare import prepare
+    from applib.flkit.registry import load_factor
 
     t0 = time.time()
     print(f"[1/3] prepare {REPO} -> {DB}（TTM 阶梯扩 ttm_ocf/ttm_cost）")

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import duckdb
 
-from factorlib.engine.base import EngineError, normalize_rows
+from applib.flkit.engine.base import EngineError, normalize_rows
 
 
 class SqlEngine:

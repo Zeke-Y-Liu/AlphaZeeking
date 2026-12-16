@@ -33,8 +33,9 @@ dev = ["pytest>=8.0", "pytest-timeout>=2.3", "ruff>=0.6"]
 ap = "applib.cli:main"
 
 [tool.hatch.build.targets.wheel]
-# 只发布计算内核本体。factorlib 的归属（本仓根 factorlib/ 与 alphapocket/factorlib/
-# 同名两套）尚待决策，本阶段不把任一者打进发行物，避免固化 D1 结论。
+# 只发布计算内核本体（含子包 applib/flkit —— 原 alphapocket/factorlib 原型，
+# 2026-12-17 改名消歧）。根 factorlib/ 与 flkit 的最终归属（D1）尚未拍板，
+# 根不打包；flkit 随 applib 一起进入 wheel（defs/*.yaml 的打包在阶段 2 确认）。
 packages = ["applib"]
 
 [tool.pytest.ini_options]

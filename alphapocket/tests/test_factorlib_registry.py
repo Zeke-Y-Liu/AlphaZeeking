@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-import factorlib.registry as R
-from factorlib.registry import (CATEGORIES, ENGINES, FactorMeta, RegistryError,
+import applib.flkit.registry as R
+from applib.flkit.registry import (CATEGORIES, ENGINES, FactorMeta, RegistryError,
                                 load_factor, load_registry, resolve_backtest_start,
                                 resolve_dependencies, set_status, validate)
 

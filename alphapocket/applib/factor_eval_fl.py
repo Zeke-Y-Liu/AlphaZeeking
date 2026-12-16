@@ -97,10 +97,10 @@ def _closes(repo: Path) -> tuple[dict[str, dict[str, float]], dict[str, str]]:
 
 def _load_factor_meta(con, factor_id: str, version: str | None = None) -> dict:
     """因子版本元数据：version=None 取最新版（三段式数值序）；显式版本须有物化行。"""
-    from factorlib.materialize import latest_version
+    from applib.flkit.materialize import latest_version
     v = version or latest_version(con, factor_id)
     if v is None:
-        raise FactorEvalError(f"因子未物化：{factor_id}（先执行 factorlib.materialize）")
+        raise FactorEvalError(f"因子未物化：{factor_id}（先执行 applib.flkit.materialize）")
     row = con.execute("SELECT max(lineage_id) FROM fl_factor_value_daily "
                       "WHERE factor_id = ? AND factor_version = ?",
                       [factor_id, v]).fetchone()
@@ -285,12 +285,12 @@ def run_market_eval(db_path: Path, repo: Path, factor_id: str, markets: list[str
     """T-F9 一键重检验触发（多市场空跑口径，计划 10.3 HK 空跑演练锚）。
 
     - CN 段：照常 M3 重检验（run_factor_eval + save_eval_report 落 fl_factor_eval）；
-    - 扩展市场段（HK/US）：就绪性披露（factorlib.account_map.market_readiness）——
+    - 扩展市场段（HK/US）：就绪性披露（applib.flkit.account_map.market_readiness）——
       科目映射/行情准入/财务源缺口逐条列示，**不抛异常不静默**（「结果可另议」的诚实实现：
       预检披露 ≠ 重检验，M8+ 分市场重过 §6.4 才产出结论）。
     """
-    from factorlib.account_map import market_readiness
-    from factorlib.registry import load_factor
+    from applib.flkit.account_map import market_readiness
+    from applib.flkit.registry import load_factor
     meta = load_factor(repo, factor_id)
     direction = {"high": "desc", "low": "asc", "both": "asc"}.get(meta.direction, "asc")
     out: dict = {"factor_id": factor_id, "factor_version": meta.version,

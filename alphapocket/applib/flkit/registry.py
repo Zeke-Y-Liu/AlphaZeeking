@@ -223,7 +223,7 @@ def set_status(repo: Path, factor_id: str, new_status: str, who: str = "system",
                why: str = "", *, gate: dict | None = None) -> dict:
     """状态迁移：draft→active→deprecated 单向；历史追加写状态文件。返回迁移记录。
 
-    draft→active 强制门禁（M5 8.1）：gate 须由调用方先跑 factorlib.lifecycle.
+    draft→active 强制门禁（M5 8.1）：gate 须由调用方先跑 applib.flkit.lifecycle.
     activation_gate 再传入（registry 保持零 DB 依赖）；gate=None 或 gate.ok=False
     一律拒绝——激活无旁路，唯一入口 ap fl activate。active→deprecated 退役不加门禁。
     """

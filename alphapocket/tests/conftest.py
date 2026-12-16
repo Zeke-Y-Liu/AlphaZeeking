@@ -1,6 +1,6 @@
-"""factorlib 测试共享 fixture：golden 合成 repo 副本 + prepare 后的 DuckDB。
+"""flkit（因子库原型，applib/flkit）测试共享 fixture：golden 合成 repo 副本 + prepare 后的 DuckDB。
 
-运行约定：``cd alphapocket && python -m pytest tests/ -q``（cwd 在 sys.path → import factorlib）。
+运行约定：``cd alphapocket && python -m pytest tests/ -q``（cwd 在 sys.path → import applib.flkit）。
 fixture 产物提交于 tests/fixtures/fl_golden（由 make_fixture.py 生成，期望值为手工核对表）。
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ def fl_repo(tmp_path) -> Path:
 @pytest.fixture
 def fl_db(fl_repo, tmp_path):
     """repo → fl_* 输入表（prepare）。返回 (db_path, prepare摘要)。"""
-    from factorlib.prepare import prepare
+    from applib.flkit.prepare import prepare
     db = tmp_path / "fl.duckdb"
     summary = prepare(fl_repo, db)
     return db, summary

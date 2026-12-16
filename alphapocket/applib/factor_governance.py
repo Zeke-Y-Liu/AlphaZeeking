@@ -161,7 +161,7 @@ def param_grid_eval(db_path: Path, repo: Path, meta, variants: list[dict],
             vm = replace(meta, id=f"{meta.id}__grid{i}", expr=expr, sql=sql, udf=udf,
                          transform=v.get("transform", meta.transform),
                          status="active", version=f"{meta.version}+grid")
-            from factorlib.materialize import materialize
+            from applib.flkit.materialize import materialize
             materialize(vm, tmp_db, mode="full")   # 自管连接；外层再连会触发双配置冲突
             rep = run_factor_eval(tmp_db, repo, vm.id, direction, horizons=horizons,
                                   n_groups=n_groups, start=start, end=end)

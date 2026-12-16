@@ -72,7 +72,7 @@ def test_prepare_ext_cols_backward_compat(fl_db):
 
 def test_prepare_dividend_table(fl_repo, tmp_path):
     """reports+dividends 双段 → fl_dividend 落表；announce 缺失 → NULL（PIT 如实）。"""
-    import factorlib.prepare as P
+    import applib.flkit.prepare as P
     fp = fl_repo / "factors" / "fundamental_values.json"
     fund = json.loads(fp.read_text(encoding="utf-8"))
     sec0 = next(iter(fund))

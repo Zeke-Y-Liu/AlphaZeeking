@@ -274,7 +274,7 @@ def cmd_fl(args):
         if not args.factor:
             sys.exit("✗ 用法：ap fl refs <factor_id> [--version 1.0.0]")
         ctx = Ctx()
-        from factorlib.lifecycle import impact_report
+        from applib.flkit.lifecycle import impact_report
         # fl_* 表在 fl.duckdb（Ctx.db_path 是 α 主库 ap.duckdb）——与 inspect/activate 同口径
         res = impact_report(ctx.sandbox_dir / "data" / "fl.duckdb", ctx.local_repo,
                             args.factor, version=args.version, out_dir=ctx.artifacts_dir)
@@ -285,7 +285,7 @@ def cmd_fl(args):
         from applib.factor_inspect import run_inspection
         all_ids = None
         if getattr(args, "all", False) and not args.factor:
-            from factorlib.registry import load_registry
+            from applib.flkit.registry import load_registry
             all_ids = [m.id for m in load_registry(ctx.local_repo)]   # draft/active 全含
         res = run_inspection(ctx, factors=[args.factor] if args.factor else all_ids,
                              as_of=args.as_of, drill=args.drill,
@@ -304,7 +304,7 @@ def cmd_fl(args):
         print(f"artifacts: {res['artifacts']['md']}")
     elif args.action == "pool":
         ctx = Ctx()
-        from factorlib.lifecycle import active_pool
+        from applib.flkit.lifecycle import active_pool
         res = active_pool(ctx.sandbox_dir / "data" / "fl.duckdb", ctx.local_repo)
         if args.json:
             print(json.dumps(res, ensure_ascii=False, indent=2))

@@ -16,8 +16,8 @@ from applib.strategy_wf import (StrategyWfError, audit_folds, lockbox_verify,
                                 plan_folds, rank_stable_from, select_method,
                                 sensitivity_grid, strategy_walk_forward,
                                 walk_forward_folds, _split_lockbox)
-from factorlib import load_factor, set_status
-from factorlib.materialize import materialize
+from applib.flkit import load_factor, set_status
+from applib.flkit.materialize import materialize
 
 
 def _months(n: int, y0: int = 2021, m0: int = 1) -> list[str]:

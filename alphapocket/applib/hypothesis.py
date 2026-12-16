@@ -136,7 +136,7 @@ def personal_clone_register(repo: Path, factor_id: str, *, strategy: str, thesis
     """外部策略克隆 → 候选登记（draft + 来源标注）：假设登记 + 注册面血缘绑定。
 
     - 假设：source_type=personal_clone，source.ref=来源策略名，statement=拆解依据（必填）；
-    - 因子：状态文件写 hypothesis_id（factorlib.registry.bind_hypothesis）；
+    - 因子：状态文件写 hypothesis_id（applib.flkit.registry.bind_hypothesis）；
     - **只登记，不碰任何门禁语义**——personal_clone 候选走完全相同的 ①–⑦ 流水线，
       「个人化」不豁免任何关卡（计划 10.4 原文）；
     - 前置：因子 YAML 定义已存在且 status=draft（候选先定义后登记，宁缺毋滥）。
@@ -145,7 +145,7 @@ def personal_clone_register(repo: Path, factor_id: str, *, strategy: str, thesis
         return {"error": "来源策略必填（--from-strategy）：克隆自哪个外部策略"}
     if not str(thesis or "").strip():
         return {"error": "拆解依据必填（--thesis）：策略的因子化逻辑须写成可检验命题"}
-    from factorlib.registry import RegistryError, bind_hypothesis, load_factor
+    from applib.flkit.registry import RegistryError, bind_hypothesis, load_factor
     try:
         meta = load_factor(repo, factor_id)
     except RegistryError as e:
@@ -341,7 +341,7 @@ def review_items_fl(repo: Path, hyp_reg: dict, health_rows: list[dict]) -> dict:
     hyps = {h.get("id"): h for h in hyp_reg.get("hypotheses", [])}
     names: dict[str, str] = {}
     try:                                    # 因子名 best-effort（repo 无 defs 时回退 id）
-        from factorlib.registry import load_registry
+        from applib.flkit.registry import load_registry
         names = {m.id: m.name for m in load_registry(repo)}
     except Exception:
         pass

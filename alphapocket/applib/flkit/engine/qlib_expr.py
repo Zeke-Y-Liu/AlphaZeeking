@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import duckdb
 
-from factorlib.engine.base import EngineError
+from applib.flkit.engine.base import EngineError
 
 _FIELDS = {"open", "high", "low", "close", "volume", "amount", "pct"}
 _WINDOW_AGGS = {"Mean": "avg", "Std": "stddev_samp", "Sum": "sum", "Max": "max", "Min": "min"}
@@ -206,7 +206,7 @@ class QlibExprEngine:
             rows = [dict(zip([c[0] for c in cur.description], r)) for r in cur.fetchall()]
         finally:
             con.close()
-        from factorlib.engine.base import normalize_rows
+        from applib.flkit.engine.base import normalize_rows
         for r in rows:  # 量价因子：无财务 PIT 元数据
             r["used_period"] = None
             r["used_announce"] = None

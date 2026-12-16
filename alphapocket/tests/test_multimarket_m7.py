@@ -38,7 +38,7 @@ def clone_repo(fl_repo):
 @pytest.fixture
 def pool_ready(fl_repo):
     """把存量策略 YAML 引用的因子全部激活（池准入放行；不物化——校验链零 DB 消费）。"""
-    from factorlib.registry import load_factor, set_status
+    from applib.flkit.registry import load_factor, set_status
     fids: set[str] = set()
     for p in sorted(SB_STRATEGIES.glob("*.yaml")):
         raw = yaml.safe_load(p.read_text(encoding="utf-8"))
@@ -156,7 +156,7 @@ def test_market_readiness_hk_with_mapping_and_bars(pool_ready, fl_db, tmp_path):
 # ── b) account_mapping：校验缺项列名 + HKFRS 往返 ───────────────────────
 def test_account_mapping_validation_and_roundtrip(fl_repo, tmp_path):
     """样例映射往返（eps ↔ BasicEarningsPerShare）；缺科目 → missing 列名；缺文件全判缺。"""
-    from factorlib.account_map import (AccountMapError, external_name, internal_name,
+    from applib.flkit.account_map import (AccountMapError, external_name, internal_name,
                                        load_account_map, validate_market)
     assert not (fl_repo / "dim" / "account_mapping.json").exists()
     v0 = validate_market(fl_repo, "HK", ["eps", "revenue"])
@@ -189,8 +189,8 @@ def test_account_mapping_validation_and_roundtrip(fl_repo, tmp_path):
 # ── c) HK 空跑：重检验触发 + 分段披露（不抛异常，CN 段正常）────────────
 def test_hk_dryrun_eval_flow(fl_repo, fl_db):
     """run_market_eval(["CN","HK"])：CN 段 M3 重跑落档；HK 段就绪性披露，全程不抛异常。"""
-    from factorlib.materialize import materialize
-    from factorlib.registry import load_factor, set_status
+    from applib.flkit.materialize import materialize
+    from applib.flkit.registry import load_factor, set_status
     from applib.factor_eval_fl import run_market_eval, save_eval_report
     db, _ = fl_db
     set_status(fl_repo, "val_pe_ttm", "active", who="m7-tf9", why="HK 空跑演练",
@@ -219,8 +219,8 @@ def test_personal_clone_register_and_gate_no_waiver(clone_repo, fl_db):
     """登记：source_type=personal_clone + 血缘绑定 + 保持 draft；
     门禁：七查照跑全链评估，无检验记录照拒，拒因含「个人化来源不豁免检验」。"""
     from applib.hypothesis import load as hyp_load, personal_clone_register
-    from factorlib.lifecycle import activation_gate
-    from factorlib.registry import load_factor
+    from applib.flkit.lifecycle import activation_gate
+    from applib.flkit.registry import load_factor
     db, _ = fl_db
     res = personal_clone_register(clone_repo, "demo_clone_f1",
                                   strategy="某红利低波 ETF 策略",
@@ -248,8 +248,8 @@ def test_personal_clone_errors_and_no_hint_for_regular_draft(fl_repo, fl_db):
     """缺拆解依据/来源拒登记；非 draft 拒登记；非 personal_clone 拒因不含不豁免提示
     （提示只跟来源类型走，门禁语义对所有来源一致）。"""
     from applib.hypothesis import personal_clone_register
-    from factorlib.lifecycle import activation_gate
-    from factorlib.registry import set_status
+    from applib.flkit.lifecycle import activation_gate
+    from applib.flkit.registry import set_status
     db, _ = fl_db
     assert "error" in personal_clone_register(fl_repo, "demo_clone_f1",
                                               strategy="s", thesis="  ")

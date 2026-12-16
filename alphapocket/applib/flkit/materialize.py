@@ -21,8 +21,8 @@ from pathlib import Path
 
 import duckdb
 
-from factorlib.engine import get_engine
-from factorlib.registry import RegistryError
+from applib.flkit.engine import get_engine
+from applib.flkit.registry import RegistryError
 
 _TABLE_VALUES = "fl_factor_value_daily"
 _TABLE_PIT = "fl_factor_pit_meta"
@@ -136,7 +136,7 @@ def _register_lineage(con, meta, lid: str) -> None:
 def _calendar_bounds(con) -> tuple[date, date]:
     row = con.execute("SELECT min(dt), max(dt) FROM fl_trade_calendar").fetchone()
     if not row or not row[0]:
-        raise MaterializeError("fl_trade_calendar 为空：请先执行 factorlib.prepare")
+        raise MaterializeError("fl_trade_calendar 为空：请先执行 applib.flkit.prepare")
     lo = row[0] if isinstance(row[0], date) else date.fromisoformat(str(row[0]))
     hi = row[1] if isinstance(row[1], date) else date.fromisoformat(str(row[1]))
     return lo, hi
@@ -148,7 +148,7 @@ def _apply_transforms(con, meta, rows: list[dict]) -> list[dict]:
     变换是同一 dt 内的相对化 → 不引入跨日信息，PIT 语义不变；
     缺失值（None）原样保留，行数不变（审计 join 不受影响）。
     """
-    from factorlib.transform import apply_chain
+    from applib.flkit.transform import apply_chain
     has_dim = con.execute("SELECT count(*) FROM information_schema.tables "
                           "WHERE table_name = 'fl_dim_security'").fetchone()[0]
     industries = dict(con.execute("SELECT secid, industry FROM fl_dim_security").fetchall()) \
@@ -187,7 +187,7 @@ def materialize(meta, db_path: Path, mode: str = "full", as_of: str | None = Non
                    if not con.execute("SELECT count(*) FROM information_schema.tables "
                                       "WHERE table_name = ?", [t]).fetchone()[0]]
         if missing:
-            raise MaterializeError(f"{meta.id}: 依赖表缺失 {missing}（先跑 factorlib.prepare）")
+            raise MaterializeError(f"{meta.id}: 依赖表缺失 {missing}（先跑 applib.flkit.prepare）")
 
         cal_lo, cal_hi = _calendar_bounds(con)
         if mode == "as_of":

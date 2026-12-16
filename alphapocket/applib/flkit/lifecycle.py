@@ -34,7 +34,7 @@ def _current_lineage(con, factor_id: str) -> tuple[str | None, str | None]:
     物化表不存在（fl_factor_value_daily 未建）= 未物化 → (None, None)，
     走激活门禁「未物化」拒因（T-F9 personal_clone 演练首次触达该路径）。
     """
-    from factorlib.materialize import latest_version
+    from applib.flkit.materialize import latest_version
     try:
         ver = latest_version(con, factor_id)
     except duckdb.CatalogException:
@@ -127,7 +127,7 @@ def _multiplicity_check(row: dict | None) -> tuple[bool, str]:
 
 def activation_gate(db_path: Path, repo: Path, factor_id: str) -> dict:
     """七查激活门禁。返回 {factor_id, ok, checks, reasons}——只读治理结论，不重算。"""
-    from factorlib.registry import load_factor
+    from applib.flkit.registry import load_factor
     meta = load_factor(repo, factor_id)
     checks: dict[str, dict] = {}
     reasons: list[str] = []
@@ -216,7 +216,7 @@ def activation_gate(db_path: Path, repo: Path, factor_id: str) -> dict:
 def activate_factor(db_path: Path, repo: Path, factor_id: str, *, who: str = "system",
                     why: str = "") -> dict:
     """激活编排：门禁 → set_status(gate=…)。未过返回 activated=False（含拒因）。"""
-    from factorlib.registry import load_factor, set_status
+    from applib.flkit.registry import load_factor, set_status
     meta = load_factor(repo, factor_id)            # 存在性前置
     g = activation_gate(db_path, repo, factor_id)
     if meta.status != "draft":
@@ -272,7 +272,7 @@ def refs(db_path: Path, repo: Path, factor_id: str, version: str | None = None) 
     """
     con = duckdb.connect(str(db_path), read_only=True)
     try:
-        from factorlib.materialize import latest_version
+        from applib.flkit.materialize import latest_version
         cur = version or latest_version(con, factor_id)
         vw = "AND factor_version = ?" if version else ""
         args = [factor_id] + ([version] if version else [])
@@ -442,7 +442,7 @@ def active_pool(db_path: Path | None, repo: Path, as_of: str | None = None) -> d
     - draft / deprecated 不进 pool 也不进 excluded；
     - version 取注册中心当前版本（T-L3 语义：registry version 是唯一真源，物化是投影）。
     """
-    from factorlib.registry import get_health, load_registry
+    from applib.flkit.registry import get_health, load_registry
     pool: list[dict] = []
     excluded: list[dict] = []
     n_active = 0

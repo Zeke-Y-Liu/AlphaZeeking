@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-import factorlib.registry as R
-from factorlib.registry import (HEALTH, FactorMeta, RegistryError, bump_version,
+import applib.flkit.registry as R
+from applib.flkit.registry import (HEALTH, FactorMeta, RegistryError, bump_version,
                                 load_factor, load_registry, set_health, set_status,
                                 validate)
 
@@ -244,7 +244,7 @@ def test_load_registry_regression_package_defs(tmp_path):
 # ══ T-L2 激活门禁（③④⑤⑥ + 血缘，无旁路）═════════════════════════
 import duckdb
 
-from factorlib.lifecycle import activate_factor, activation_gate
+from applib.flkit.lifecycle import activate_factor, activation_gate
 
 _LIN, _VER = "L1", "1.0.0"
 _OK_GATES = {   # 合格治理记录（M4 落库形态）：environment/multiplicity pass=NULL（M4 未显式判定）
@@ -481,8 +481,8 @@ import hashlib
 
 from applib.factor_backtest import FactorBacktestError, load_section, run_factor_backtest
 from applib.factor_eval_fl import FactorEvalError, run_factor_eval
-from factorlib.lifecycle import impact_report, refs
-from factorlib.materialize import (MaterializeError, definition_fingerprint,
+from applib.flkit.lifecycle import impact_report, refs
+from applib.flkit.materialize import (MaterializeError, definition_fingerprint,
                                    latest_version, lineage_id, materialize, query)
 
 _BT_SPEC = {"id": "fl_pin_top3", "name": "pin 对账", "top_n": 3, "rebalance": "monthly",
@@ -771,7 +771,7 @@ def test_impact_report_renders_and_persists(tmp_path):
 
 
 # ══ T-L4 季度巡检：judge_health 三指标三态真值表（纯函数直测，零 IO）══
-from factorlib.lifecycle import judge_health                     # noqa: E402
+from applib.flkit.lifecycle import judge_health                     # noqa: E402
 
 
 def _m(decay=None, recent=None, cov=None, bull=None, bear=None) -> dict:
@@ -847,7 +847,7 @@ def test_judge_health_thresholds_override():
 
 def test_save_health_row_idempotent(tmp_path):
     """落库幂等：同 judge 同 as_of 重跑行数不变（覆盖），新 as_of 追加；JSON 全程可读。"""
-    from factorlib.lifecycle import save_health_row
+    from applib.flkit.lifecycle import save_health_row
     con = duckdb.connect(str(tmp_path / "h.duckdb"))
     con.close()
     j1 = judge_health(_m(decay=0.25, recent=0.05, cov=1.0, bull=False, bear=False))
@@ -871,7 +871,7 @@ def test_save_health_row_idempotent(tmp_path):
 from applib.factor_inspect import downgrade_actions, health_rows_from_state  # noqa: E402
 from applib.hypothesis import (load as hyp_load,                    # noqa: E402
                                render_review_fl_md, review_items_fl)
-from factorlib.lifecycle import ACTIVE_CAP, active_pool             # noqa: E402
+from applib.flkit.lifecycle import ACTIVE_CAP, active_pool             # noqa: E402
 
 
 def _repo_all_defs(tmp_path: Path, *, hyp_reg: bool = True) -> Path:
@@ -1056,7 +1056,7 @@ def test_downgrade_invalid_migration_impact_and_exits(tmp_path, monkeypatch):
         return {"version": version, "n_strategies": 2, "n_rows": 1234, "md": "",
                 "factor_id": fid, "refs": {"evals": [1], "gates": [1, 2]}}
 
-    monkeypatch.setattr("factorlib.lifecycle.impact_report", fake_impact)
+    monkeypatch.setattr("applib.flkit.lifecycle.impact_report", fake_impact)
     ctx = _DownCtx(tmp_path, repo)
     out = _down_out(transition={"from": "weakening", "to": "invalid", "as_of": _DAY})
     res = downgrade_actions(ctx, out)
@@ -1081,7 +1081,7 @@ def test_downgrade_no_migration_no_impact(tmp_path, monkeypatch):
     """同态重申（from==to）不算迁移：不触发影响面评估，weakening 只标警留池。"""
     repo = _down_repo(tmp_path)
     called = []
-    monkeypatch.setattr("factorlib.lifecycle.impact_report",
+    monkeypatch.setattr("applib.flkit.lifecycle.impact_report",
                         lambda *a, **k: called.append(a))
     ctx = _DownCtx(tmp_path, repo)
     out = _down_out(health="weakening",
@@ -1094,7 +1094,7 @@ def test_downgrade_no_migration_no_impact(tmp_path, monkeypatch):
 def test_downgrade_same_asof_rerun_dedup(tmp_path, monkeypatch):
     """幂等：同 as_of 重跑通知按 factor+as_of 去重（不累积），MD 覆盖写不追加。"""
     repo = _down_repo(tmp_path)
-    monkeypatch.setattr("factorlib.lifecycle.impact_report",
+    monkeypatch.setattr("applib.flkit.lifecycle.impact_report",
                         lambda *a, **k: {"version": "1.0.0", "n_strategies": 0,
                                          "n_rows": 0, "md": "",
                                          "refs": {"evals": [], "gates": []}})

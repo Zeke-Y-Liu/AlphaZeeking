@@ -7,7 +7,7 @@
   excluded/draft/deprecated/未注册一律拒跑并报原因（宁缺毋滥 §11 #6）；
 - universe 过滤数据源缺失 → degraded 如实披露，禁止静默全通过。
 
-依赖方向：applib → factorlib 单向（读 active_pool，与 factor_backtest 同口径）。
+依赖方向：applib → applib.flkit 单向（读 active_pool，与 factor_backtest 同口径）。
 """
 from __future__ import annotations
 
@@ -190,8 +190,8 @@ def _market_readiness(spec: dict, repo: Path, db_path: Path) -> list[str]:
 
     预检 ≠ 重检验：结论只用于披露「HK/US 财务科目映射/数据就绪性」，不做替代计算。
     """
-    from factorlib.account_map import market_readiness
-    from factorlib.registry import RegistryError, load_factor
+    from applib.flkit.account_map import market_readiness
+    from applib.flkit.registry import RegistryError, load_factor
     finputs: list[dict] = []
     for f in spec["factors"]:
         try:
@@ -210,8 +210,8 @@ def _market_readiness(spec: dict, repo: Path, db_path: Path) -> list[str]:
 
 def _gate_pool(spec: dict, repo: Path, db_path: Path) -> None:
     """factors ⊆ active_pool；非池因子逐个列出现状（excluded 原因/状态/health）。"""
-    from factorlib.lifecycle import active_pool
-    from factorlib.registry import load_registry
+    from applib.flkit.lifecycle import active_pool
+    from applib.flkit.registry import load_registry
     pool_ids = {p["factor_id"] for p in active_pool(db_path, repo)["pool"]}
     defs = {m.id: m for m in load_registry(repo)}
     bad = []
@@ -224,7 +224,7 @@ def _gate_pool(spec: dict, repo: Path, db_path: Path) -> None:
             bad.append(f"{fid}（status={m.status}, version={m.version}——不在合成池："
                        "draft/deprecated 或 health=invalid 摘除）")
         else:
-            bad.append(f"{fid}（未注册：factorlib defs 中无此因子定义）")
+            bad.append(f"{fid}（未注册：applib/flkit/defs 中无此因子定义）")
     if bad:
         raise StrategyError("因子不在合成池（active ∧ health≠invalid），拒绝合成：\n  - "
                             + "\n  - ".join(bad))

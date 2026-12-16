@@ -8,10 +8,10 @@ from datetime import date
 
 import pytest
 
-from factorlib.engine import EngineError, get_engine
-from factorlib.engine.python_udf import PurityViolation, check_purity
-from factorlib.engine.qlib_expr import _Parser, _render
-from factorlib.registry import load_factor
+from applib.flkit.engine import EngineError, get_engine
+from applib.flkit.engine.python_udf import PurityViolation, check_purity
+from applib.flkit.engine.qlib_expr import _Parser, _render
+from applib.flkit.registry import load_factor
 
 
 def _rows_by_dt(rows):
@@ -146,7 +146,7 @@ def test_udf_purity_guard():
 
 
 def test_udf_engine_rejects_missing_compute():
-    from factorlib.registry import FactorMeta
+    from applib.flkit.registry import FactorMeta
     m = FactorMeta(id="x_udf", name="x", category="F2_fundamental", factor_type="alpha",
                    engine="python_udf", direction="high", universe=["CN"], inputs=["t"],
                    lookback_days=0, pit=True, version="1", status="draft", description="d",

@@ -16,7 +16,7 @@ import pytest
 from applib.factor_eval_fl import save_eval_report
 from applib.factor_inspect import (_inject_decay, _metric_coverage, _metric_ic_decay,
                                    run_inspection)
-from factorlib.registry import load_factor, set_status
+from applib.flkit.registry import load_factor, set_status
 
 _DAY = "2026-10-11"
 _FID = "mom_20d_fl"          # direction=high → desc：directed = raw IC
@@ -52,7 +52,7 @@ def insp(fl_db, fl_repo, tmp_path):
     db.rename(db2)                       # 挪进 Ctx 目录约定（db.parent = sandbox/data）
     set_status(fl_repo, _FID, "active", who="t", why="巡检测试",
                gate={"ok": True, "reasons": []})
-    from factorlib.materialize import materialize
+    from applib.flkit.materialize import materialize
     materialize(load_factor(fl_repo, _FID), db2, mode="full")
     return _FakeCtx(sandbox, fl_repo, tmp_path / "artifacts"), db2, fl_repo
 
@@ -60,7 +60,7 @@ def insp(fl_db, fl_repo, tmp_path):
 def _craft_eval(db: Path, repo: Path, series: list[tuple[str, float]],
                 fid: str = _FID) -> None:
     """向 fl_factor_eval 注入指定 h1 IC 序列的检验报告（report_json 优先来源）。"""
-    from factorlib.materialize import latest_version
+    from applib.flkit.materialize import latest_version
     con = duckdb.connect(str(db))
     try:
         ver = latest_version(con, fid)

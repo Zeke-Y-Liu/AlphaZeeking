@@ -41,7 +41,7 @@ DEFAULT_START, DEFAULT_END = "2018-05-02", "2026-10-13"
 # ── 信号侧：与自研同口径的截面合成面板 ──────────────────
 def _resolve_versions(con, fids: list[str], pin: str | None) -> dict[str, str]:
     """版本解析（与 run_factor_backtest 同口径）：pin 全局钉版；缺省各因子最新版。"""
-    from factorlib.materialize import latest_version
+    from applib.flkit.materialize import latest_version
     versions: dict[str, str] = {}
     missing = []
     for fid in fids:
@@ -58,7 +58,7 @@ def _resolve_versions(con, fids: list[str], pin: str | None) -> dict[str, str]:
         versions[fid] = v
     if missing:
         raise FactorBacktestError(
-            f"因子未物化（或 pin 版本无行）：{missing}（先 factorlib.materialize）")
+            f"因子未物化（或 pin 版本无行）：{missing}（先 applib.flkit.materialize）")
     return versions
 
 

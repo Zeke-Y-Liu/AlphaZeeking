@@ -1,12 +1,12 @@
 """M5 T-L4 季度巡检编排（计划 8.2）：三指标复算 → factorlib 纯判定 → 落库/状态同步。
 
-依赖方向红线：applib → factorlib 单向；公式不搬家——
+依赖方向红线：applib → applib.flkit 单向；公式不搬家——
 - IC 序列：优先 fl_factor_eval.report_json（同 lineage 最新 as_of 的 h1 series），
   无记录现场重算（复用 factor_eval_fl.run_factor_eval，不复制 Spearman 公式）；
 - regime 分段：复用 factor_governance.regime_segments（基准 vs MA250 牛熊，内部做
   directed 翻转——传 raw 序列 + direction，不二次翻转）；
-- 判定/落库/状态：factorlib.lifecycle.judge_health（纯函数）+ save_health_row（纯 SQL）
-  + factorlib.registry.set_health（可恢复健康迁移，与 lifecycle 两维分离，巡检不改状态机）。
+- 判定/落库/状态：applib.flkit.lifecycle.judge_health（纯函数）+ save_health_row（纯 SQL）
+  + applib.flkit.registry.set_health（可恢复健康迁移，与 lifecycle 两维分离，巡检不改状态机）。
 
 drill 演练（DoD 载体）：inject_decay 名单因子的 IC 序列尾部 24 月 ×0.3 再判——只影响
 本次判定输入，不落 fl_factor_health、不写状态文件（artifact 标注 drill: true）。
@@ -22,7 +22,7 @@ from pathlib import Path
 import duckdb
 
 from applib.ctx import CODE_VERSION, Ctx, new_run_id
-from factorlib.lifecycle import ACTIVE_CAP, DEFAULT_HEALTH_THRESHOLDS
+from applib.flkit.lifecycle import ACTIVE_CAP, DEFAULT_HEALTH_THRESHOLDS
 
 _BENCHMARK = "510300.SH"  # 与 M3/M4 检验基准一致
 
@@ -51,7 +51,7 @@ def _ic_series(con, db_path: Path, repo: Path, factor_id: str, version: str,
             if s:
                 return s, "fl_factor_eval.report_json"
     from applib.factor_eval_fl import run_factor_eval
-    from factorlib.registry import load_factor
+    from applib.flkit.registry import load_factor
     meta = load_factor(repo, factor_id)
     direction = "asc" if meta.direction == "low" else "desc"
     rep = run_factor_eval(db_path, repo, factor_id, direction, horizons=(horizon,),
@@ -153,9 +153,9 @@ def run_inspection(ctx: Ctx, factors: list[str] | None = None, as_of: str | None
       不触发降级动作/通知（演练只是 what-if）；
     - set_health 非法迁移（invalid→healthy 直通）被拒时透明披露，不影响落库记录。
     """
-    from factorlib.lifecycle import judge_health, save_health_row
-    from factorlib.materialize import latest_version
-    from factorlib.registry import load_factor, load_registry, set_health
+    from applib.flkit.lifecycle import judge_health, save_health_row
+    from applib.flkit.materialize import latest_version
+    from applib.flkit.registry import load_factor, load_registry, set_health
 
     db_path = ctx.sandbox_dir / "data" / "fl.duckdb"
     repo = ctx.local_repo
@@ -287,7 +287,7 @@ def downgrade_actions(ctx, out: dict) -> dict:
     if out.get("drill"):
         return {"review": None, "notifications": []}   # 演练只是 what-if，不产生复查/通知
     from applib.hypothesis import load as hyp_load, review_items_fl
-    from factorlib.registry import load_registry
+    from applib.flkit.registry import load_registry
 
     repo = Path(ctx.local_repo)
     db_path = Path(ctx.sandbox_dir) / "data" / "fl.duckdb"
@@ -308,7 +308,7 @@ def downgrade_actions(ctx, out: dict) -> dict:
         impact = None
         if migrated:
             try:
-                from factorlib.lifecycle import impact_report      # 迟绑定：测试可 mock
+                from applib.flkit.lifecycle import impact_report      # 迟绑定：测试可 mock
                 rep = impact_report(db_path, repo, fid, version=f.get("version"))
                 impact = {"version": rep["version"],
                           "n_strategies": rep["n_strategies"], "n_rows": rep["n_rows"],
@@ -367,7 +367,7 @@ def health_rows_from_state(repo: Path) -> list[dict]:
     reasons 取 health_history 最新记录的 why（T-L4 set_health 落档）——
     与巡检时点的实时 reasons 相比是「最新落档口径」，复查场景够用且零 DB 依赖。
     """
-    from factorlib.registry import get_health, load_registry
+    from applib.flkit.registry import get_health, load_registry
     rows = []
     for m in load_registry(repo):
         if m.status != "active":

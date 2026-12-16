@@ -136,8 +136,8 @@ def _activation(m, health: str, note_n: int) -> tuple[str, str]:
 def main() -> int:
     import duckdb
 
-    from factorlib.lifecycle import active_pool
-    from factorlib.registry import get_health, load_registry
+    from applib.flkit.lifecycle import active_pool
+    from applib.flkit.registry import get_health, load_registry
 
     con = duckdb.connect(str(DB), read_only=True)
     try:

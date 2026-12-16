@@ -7,8 +7,8 @@ from __future__ import annotations
 import duckdb
 import pytest
 
-from factorlib.materialize import MaterializeError, lineage_id, materialize, query
-from factorlib.registry import FactorMeta, load_factor
+from applib.flkit.materialize import MaterializeError, lineage_id, materialize, query
+from applib.flkit.registry import FactorMeta, load_factor
 
 
 def _repo_of(db):

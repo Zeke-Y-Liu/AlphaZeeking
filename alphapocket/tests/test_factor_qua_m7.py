@@ -18,8 +18,8 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from factorlib.materialize import materialize, query
-from factorlib.registry import load_factor
+from applib.flkit.materialize import materialize, query
+from applib.flkit.registry import load_factor
 
 ROOT = Path(__file__).resolve().parents[1]
 REAL_REPO = ROOT / "remote" / "repo"
@@ -42,7 +42,7 @@ def _edit_fund(fl_repo: Path, fn) -> None:
 
 
 def _prep(fl_repo: Path, tmp_path: Path):
-    from factorlib.prepare import prepare
+    from applib.flkit.prepare import prepare
     db = tmp_path / "fl_qua.duckdb"
     prepare(fl_repo, db)
     return db
@@ -287,7 +287,7 @@ def test_qua_defs_hypothesis_binding():
     reg = json.loads(SB_REGISTRY.read_text(encoding="utf-8"))
     by_id = {h["id"]: h for h in reg.get("hypotheses", [])}
     for fid in QUA5:
-        p = ROOT / "factorlib" / "defs" / "qua" / f"{fid}.yaml"
+        p = ROOT / "applib" / "flkit" / "defs" / "qua" / f"{fid}.yaml"
         meta = yaml.safe_load(p.read_text(encoding="utf-8"))
         hid = meta.get("hypothesis_id")
         assert hid == _HYPS[fid], f"{fid} 假设绑定漂移：{hid}"

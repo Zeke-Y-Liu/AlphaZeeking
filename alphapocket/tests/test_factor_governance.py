@@ -19,8 +19,8 @@ from applib.factor_governance import (
     bonferroni, cross_factor_corr, deflated_sharpe, gate_incremental,
     gate_param_robustness, gate_time_robustness, regime_segments, walk_forward,
 )
-from factorlib import load_factor, set_status
-from factorlib.materialize import materialize
+from applib.flkit import load_factor, set_status
+from applib.flkit.materialize import materialize
 
 
 def _series(n: int, fn) -> list[tuple[str, float]]:

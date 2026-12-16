@@ -4,7 +4,7 @@ low_vol_252d / low_beta / div_payout_streak）。
 前置：T-F1 行情 2017 起 + 分红历史（fl_dividend 1994 起）+ T-F5 行业 PIT
 （dim/industry_sw.json → fl_industry_sw，51 标的全覆盖）。
 动作（幂等）：
-  1) factorlib.prepare：remote/repo → sandbox/data/fl.duckdb（重建 fl_* 输入表，
+  1) applib.flkit.prepare：remote/repo → sandbox/data/fl.duckdb（重建 fl_* 输入表，
      含新增 fl_industry_sw 行业 PIT）
   2) full 物化 6 因子（假设 H-0020..H-0025 绑定）
   3) 数据质量核对：覆盖量级 / 量纲分位 / 预热锚点（2021-01 截面六因子覆盖 >0，
@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-REPO = ROOT / "remote" / "repo"           # 物化数据面（defs 回落包内 factorlib/defs）
+REPO = ROOT / "remote" / "repo"           # 物化数据面（defs 回落包内 applib/flkit/defs）
 DB = ROOT / "sandbox" / "data" / "fl.duckdb"
 SIX = ("mom_12_1", "mom_6_1", "mom_industry_adj",
        "low_vol_252d", "low_beta", "div_payout_streak")
@@ -31,9 +31,9 @@ SIX = ("mom_12_1", "mom_6_1", "mom_industry_adj",
 def main() -> int:
     import duckdb
 
-    from factorlib.materialize import materialize
-    from factorlib.prepare import prepare
-    from factorlib.registry import load_factor
+    from applib.flkit.materialize import materialize
+    from applib.flkit.prepare import prepare
+    from applib.flkit.registry import load_factor
 
     t0 = time.time()
     print(f"[1/3] prepare {REPO} -> {DB}")

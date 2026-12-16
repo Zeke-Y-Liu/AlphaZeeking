@@ -656,7 +656,7 @@ def factor_fl_activate(args, ctx):
     与 factor.activate（α 引擎 registry）分工：本工具面向 factorlib 因子库
     （fl_* 治理表消费 + factor_registry_state.json 状态机）。
     """
-    from factorlib.lifecycle import activate_factor
+    from applib.flkit.lifecycle import activate_factor
     return activate_factor(ctx.sandbox_dir / "data" / "fl.duckdb", ctx.local_repo,
                            str(args.get("factor", "")), who="mcp",
                            why=str(args.get("why", "")))

@@ -13,8 +13,8 @@ from applib.composite import (CompositeError, METHODS, build_lasso_data, composi
                               composite_scores_multi, gate_consensus, gate_weight_drift,
                               load_ic_history, save_snapshot)
 from applib.factor_backtest import run_factor_backtest
-from factorlib import load_factor, set_status
-from factorlib.materialize import materialize
+from applib.flkit import load_factor, set_status
+from applib.flkit.materialize import materialize
 
 FIDS = ("val_pe_ttm", "mom_20d_fl")
 

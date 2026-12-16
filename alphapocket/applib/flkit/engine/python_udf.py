@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import ast
 
-from factorlib.engine.base import EngineError, normalize_rows
+from applib.flkit.engine.base import EngineError, normalize_rows
 
 _BANNED_IMPORTS = {"socket", "ssl", "requests", "urllib", "urllib3", "http", "httplib", "ftplib",
                    "smtplib", "random", "secrets", "subprocess", "multiprocessing", "os", "sys",

@@ -2,7 +2,7 @@
 
 前置：m7_fetch_universe.py 已完成（remote/repo 56 标的行情/财务/分红/市值/日历就位）。
 动作：
-  1) factorlib.prepare：repo JSON → fl_* 输入表（drop+create+insert 幂等，扩列 + fl_dividend 新表）
+  1) applib.flkit.prepare：repo JSON → fl_* 输入表（drop+create+insert 幂等，扩列 + fl_dividend 新表）
   2) 存量 4 因子 materialize(mode="full")：M5 D.4 口径——输入指纹漂移放行、定义未变不升版，
      lineage 追加行留痕；v1 策略历史产物冻结不动。
 
@@ -25,9 +25,9 @@ FACTORS = ("val_pe_ttm", "mom_20d_fl", "sig_mom20_rank_fl", "eps_revise_fl")
 def main() -> int:
     import duckdb
 
-    from factorlib.materialize import materialize
-    from factorlib.prepare import prepare
-    from factorlib.registry import load_factor
+    from applib.flkit.materialize import materialize
+    from applib.flkit.prepare import prepare
+    from applib.flkit.registry import load_factor
 
     t0 = time.time()
     print(f"[1/2] prepare {REPO} → {DB}")

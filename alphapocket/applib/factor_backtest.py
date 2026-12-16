@@ -8,7 +8,7 @@
 - 财务因子逐笔核对 fl_factor_pit_meta（used_announce ≤ dt）；量价因子无 pit 行 → N/A 豁免
 - 任一违例 → 结果 pit_audit = FAIL 并列样本（不静默放行）
 
-依赖方向：applib → factorlib 单向（factorlib 零耦合契约不变，本模块仅 SQL 消费 fl_* 表）。
+依赖方向：applib → applib.flkit 单向（flkit 零反向依赖契约不变，本模块仅 SQL 消费 fl_* 表）。
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from pathlib import Path
 import duckdb
 
 from . import backtest as BT
-from factorlib.materialize import latest_version
+from applib.flkit.materialize import latest_version
 
 _DIRECTIONS = ("asc", "desc")
 
@@ -34,7 +34,7 @@ def load_section(con, factor_id: str, d: str, version: str | None = None) -> dic
     version=None 取该因子最新版本（三段式数值序）；显式 version 钉住旧版——
     多版本并存时按版本过滤取行唯一，不混合（M5 T-L3 版本冻结消费端）。
     """
-    from factorlib.materialize import latest_version
+    from applib.flkit.materialize import latest_version
     v = version or latest_version(con, factor_id)
     if v is None:
         return {}
@@ -181,7 +181,7 @@ def run_factor_backtest(db_path: Path, repo: Path, spec: dict,
             pined[fid] = {"version": v, "lineage_id": lid}
         if missing:
             raise FactorBacktestError(
-                f"因子未物化（或 pin 版本无行）：{missing}（先执行 factorlib.materialize；"
+                f"因子未物化（或 pin 版本无行）：{missing}（先执行 applib.flkit.materialize；"
                 "spec.factor_version 可显式钉版）")
         lineages = pined
 

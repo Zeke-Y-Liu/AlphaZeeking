@@ -122,7 +122,7 @@ def test_status_matches_db_tables():
                 "ORDER BY as_of DESC LIMIT 1", [fid]).fetchone()
             if db_health is not None and rows[fid]["lifecycle"] in ("active", "draft"):
                 # 状态真源（状态文件）优先：invalid→healthy 直通被拒时二者合法不一致
-                from factorlib.registry import get_health
+                from applib.flkit.registry import get_health
                 state_h = get_health(SB_REPO, fid)[0]
                 assert rows[fid]["health"] == state_h, \
                     f"{fid} health 列 ≠ 状态真源"
@@ -158,7 +158,7 @@ def test_summary_counts_consistent():
 def test_family_coverage_matches_pool():
     """族覆盖与池一致（DoD d）：family_coverage x 值 = 该族 active 实数（与池内因子
     族归属一致）；deviation 含「≥6 硬条件」达成现状登记。"""
-    from factorlib.lifecycle import active_pool
+    from applib.flkit.lifecycle import active_pool
     doc = _load_doc()
     rows = {f["factor_id"]: f for f in doc["factors"]}
     pool = active_pool(None, SB_REPO)
@@ -181,7 +181,7 @@ def test_family_coverage_matches_pool():
 def test_inspect_dag_full_coverage():
     """巡检全覆盖（DoD 2）：n_inspected = 注册因子数（draft/active 全含，24）；
     逐因子有判定或透明 err（不阻断批量）；总表 health 与巡检结果一致。"""
-    from factorlib.registry import load_registry
+    from applib.flkit.registry import load_registry
     insp = _latest_inspect()
     n_reg = len(load_registry(SB_REPO))
     assert insp["n_inspected"] == n_reg, f"巡检应全覆盖 {n_reg} 注册因子"

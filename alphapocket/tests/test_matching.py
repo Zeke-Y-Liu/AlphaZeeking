@@ -17,8 +17,8 @@ import pytest
 
 from applib import backtest as BT
 from applib.factor_backtest import FactorBacktestError, run_factor_backtest
-from factorlib import load_factor, set_status
-from factorlib.materialize import materialize
+from applib.flkit import load_factor, set_status
+from applib.flkit.materialize import materialize
 
 
 def _bar(dt, o, h, l, c, vol=1000, amt=None):

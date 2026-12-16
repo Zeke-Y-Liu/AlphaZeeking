@@ -21,8 +21,8 @@ FIDS = ("val_pe_ttm", "mom_20d_fl")
 @pytest.fixture
 def m2(fl_db, fl_repo):
     """物化估值+动量两因子（与 test_factor_backtest 同构）。"""
-    from factorlib import load_factor, set_status
-    from factorlib.materialize import materialize
+    from applib.flkit import load_factor, set_status
+    from applib.flkit.materialize import materialize
     db, _ = fl_db
     for fid in FIDS:
         set_status(fl_repo, fid, "active", who="m7-cross", why="交叉引擎验收",

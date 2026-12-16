@@ -7,9 +7,9 @@ from __future__ import annotations
 import duckdb
 import pytest
 
-from factorlib.audit import pit_audit
-from factorlib.materialize import materialize
-from factorlib.registry import FactorMeta, load_factor
+from applib.flkit.audit import pit_audit
+from applib.flkit.materialize import materialize
+from applib.flkit.registry import FactorMeta, load_factor
 
 
 def _repo_of(db):
@@ -45,7 +45,7 @@ def test_tamper_period_for_announce_is_caught(fl_db):
     M5 T-L3 叠加：同 version 定义漂移先被版本冻结守卫拒绝（bump_version 才是正道）；
     升版篡改（模拟绕过守卫的口径变更）物化放行后，PIT 审计仍必须捕获。
     """
-    from factorlib.materialize import MaterializeError
+    from applib.flkit.materialize import MaterializeError
     db, _ = fl_db
     repo = _repo_of(db)
     meta = load_factor(repo, "val_pe_ttm")

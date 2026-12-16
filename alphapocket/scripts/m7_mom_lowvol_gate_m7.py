@@ -43,8 +43,8 @@ VARIANTS = [{"label": "rank_pct", "transform": ["rank_pct"]},
 def main() -> int:
     from applib.factor_eval_fl import run_factor_eval, save_eval_report
     from applib.factor_governance import run_full_gauntlet, save_gate_report
-    from factorlib.lifecycle import activation_gate, activate_factor
-    from factorlib.registry import load_factor
+    from applib.flkit.lifecycle import activation_gate, activate_factor
+    from applib.flkit.registry import load_factor
 
     # argv：因子子集（续跑）；"--gate-only" 只跑门禁+激活（eval/gate 报告已在档时用）
     argv = sys.argv[1:]
@@ -93,7 +93,7 @@ def main() -> int:
         print(f"  activate: {act['activated']} {act.get('reason', '')}")
 
     print("\n== 终态 ==")
-    from factorlib.registry import load_factor as _lf
+    from applib.flkit.registry import load_factor as _lf
     for fid in SIX:
         m = _lf(SB_REPO, fid)
         print(f"  {fid:18s} status={m.status} v{m.version} hyp={m.hypothesis_id}")

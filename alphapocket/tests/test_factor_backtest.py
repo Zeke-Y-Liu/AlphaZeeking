@@ -16,8 +16,8 @@ from applib import backtest as BT
 from applib.factor_backtest import (
     FactorBacktestError, composite_scores, load_section, run_factor_backtest, select_top,
 )
-from factorlib import load_factor, set_status
-from factorlib.materialize import materialize
+from applib.flkit import load_factor, set_status
+from applib.flkit.materialize import materialize
 
 FIDS = ("val_pe_ttm", "mom_20d_fl")
 
