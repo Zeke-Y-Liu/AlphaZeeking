@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-REPO = ROOT / "remote" / "repo"           # 物化数据面（defs 回落包内 applib/flkit/defs）
+REPO = (ROOT / "sandbox" / "repo") if (ROOT / "sandbox" / "repo").exists() else (ROOT / "remote" / "repo")  # D3：唯一工作树优先，git 快照回退；物化数据面（defs 回落包内 applib/flkit/defs）
 DB = ROOT / "sandbox" / "data" / "fl.duckdb"
 GRO4 = ("gro_rev_yoy", "gro_np_yoy", "gro_rev_cagr_3y", "gro_stability")
 

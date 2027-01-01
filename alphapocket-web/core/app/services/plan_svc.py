@@ -2,9 +2,8 @@
 
 ``run_plan_job`` 为异步 job 函数体（由 ``POST /portfolios/{id}/rebalance-plan`` 提交）：
 
-1. ``Ctx(root=ws_root)`` + ``ensure_sandbox()`` + ``data_sync.materialize_from_pg(ctx)``
-   （PG securities + active portfolios → 工具实读位 ``<ws>/sandbox/repo``）；
-   载入 ``portfolio/{pid}.json``（缺失 → ``AppError(NOT_FOUND)``）；
+1. ``Ctx(root=ws_root)`` + ``ensure_sandbox()``；载入 ``sandbox/repo/portfolio/{pid}.json``
+   （组合 CRUD 物化位 = 工具读位，D3 起同址；缺失 → ``AppError(NOT_FOUND)``）；
 2. ``applib.tools.portfolio_rebalance_plan`` → 写 ``rebalance_plan.json`` 产物 → 上传
    （MinIO）→ 写 ``runs``（``type="rebalance_plan"``）→ 写 ``rebalance_plans``
    （``status="draft"``）；均在同一 ``session_scope()`` 事务内完成；
@@ -68,18 +67,15 @@ def run_plan_job(
     job_id: str,
     progress: Callable[[int, str | None], None],
 ) -> dict[str, Any]:
-    """调仓评估单 job 主体：物化 → 生成 plan → 上传 → supersede → 写 runs + rebalance_plans。
+    """调仓评估单 job 主体：生成 plan → 上传 → supersede → 写 runs + rebalance_plans。
 
     返回 ``{"plan_uid", "plan_id", "artifact_keys", "summary"}``（落 ``jobs.result``）。
     """
     ctx = Ctx(root=Path(ws_root))
     ctx.ensure_sandbox()
 
-    # 物化：PG securities + active portfolios → <ws>/sandbox/repo（applib 实读位）
-    from app.services.data_sync import materialize_from_pg
-
-    materialize_from_pg(ctx)
-    if not (ctx.local_repo / "portfolio" / f"{pid}.json").exists():
+    # D3/2A：组合 CRUD 物化已写唯一工作树 <ws>/sandbox/repo，无需再"先物化再跑"
+    if not ctx.portfolio_file(pid).exists():
         raise AppError(ErrorCode.NOT_FOUND, f"组合不存在或未物化：{pid}")
 
     # 引擎 A/B → 拟调仓评估单

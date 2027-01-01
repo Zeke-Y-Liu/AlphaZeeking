@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-REPO = ROOT / "remote" / "repo"
+REPO = (ROOT / "sandbox" / "repo") if (ROOT / "sandbox" / "repo").exists() else (ROOT / "remote" / "repo")  # D3：唯一工作树优先，git 快照回退
 DB = ROOT / "sandbox" / "data" / "fl.duckdb"
 FACTORS = ("val_pe_ttm", "mom_20d_fl", "sig_mom20_rank_fl", "eps_revise_fl")
 

@@ -72,8 +72,10 @@ class WorkspaceManager:
         """幂等初始化 workspace 目录，返回工作区根。
 
         - sandbox 侧交由 α ``Ctx.ensure_sandbox()``（repo/data/artifacts/logs/.ap +
-          profile.json），不另写一套目录结构；
-        - remote 侧仅保证根目录存在（``repo/objects/refs.json`` 由后续 sync/clone 落盘）。
+          profile.json），不另写一套目录结构；含 D3 旧布局一次性迁移
+          （``remote/repo`` 与 ``<ws>/repo/portfolio`` → ``sandbox/repo``）；
+        - remote 侧仅保证根目录存在（版本面 ``objects/`` + ``refs.json``；D3 起
+          不再有 ``remote/repo`` 工作副本）。
         """
         root = self._ws_root(ws_name)
         root.mkdir(parents=True, exist_ok=True)

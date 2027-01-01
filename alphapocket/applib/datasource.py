@@ -1,4 +1,4 @@
-"""真实数据源接入（AKShare 公开接口）→ remote/repo（云端替身）
+"""真实数据源接入（AKShare 公开接口）→ sandbox/repo（单一可写根，D3/2A）
 
 V4-α 真实化：以 AKShare 免费公开接口为唯一数据源，替换 seed 模拟数据。
 - 行情：新浪 stock_zh_a_daily（qfq 前复权 + raw 不复权，双份留存供复权校验）
@@ -1163,7 +1163,7 @@ def _reg_spec_lookup(dataset: str, relpath: str,
 def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
               universe=None, incremental_from=None, mode: str | None = None,
               progress=None, job_id: str | None = None, allow_rebuild: bool = False) -> dict:
-    """拉取行情/财务/分红/日历 → remote/repo（云端替身）。
+    """拉取行情/财务/分红/日历 → ``sandbox/repo``（单一可写根；D3/2A 前为 remote/repo）。
 
     T0.3 参数化（默认行为与历史逐字节一致）：
     - universe=None       → 默认全量 CN4 + MULTI5（现行为不变）
@@ -1200,7 +1200,8 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
         )
     import akshare as ak
     today = dt.date.today().isoformat()
-    repo = ctx.repo_dir
+    # D3/2A：单一可写根 = sandbox/repo（与工具读位同址）；remote/ 只留版本面。
+    repo = ctx.local_repo
     # 增量合并（T-fix）：incremental 模式先快照既有可合并数据集，拉取完成后按
     # spec.merge_policy 分派合并（T-R10：语义真源在 datasets/merge.py）。
     # 旧行为：rmtree 后仅写增量窗口 → 历史丢失、空窗口 → 空快照，六项验证全红。
@@ -1212,7 +1213,7 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
     pre_registry = load_registry_raw(repo)
     if repo.exists():
         import shutil
-        shutil.rmtree(repo)               # 真实数据切换：整体重建云端 main（α）
+        shutil.rmtree(repo)               # 单根重建：sandbox/repo 整体重建（D3/2A）
     for sub in ("market", "factors", "portfolio", "dim"):
         (repo / sub).mkdir(parents=True, exist_ok=True)
 
@@ -1603,24 +1604,28 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
             _reg(f"dwd_trade_calendar_{mkt}",
                  {"note": "由本市场全部标的 K 线日期并集推导，供日历校验按市场分组"},
                  days, f"market/trade_calendar_{mkt}.json")
-    (repo / "portfolio" / "cn4.json").write_text(json.dumps({
-        "id": "cn4", "name": "cn4 · 赛轮/永新/福耀/分众", "base_ccy": "CNY",
-        "strategy_binding": "cn4_quality_v1",
-        "note": "用户指定四标的（永新=永新股份002014.SZ）；未提供权重 → 等权名义组合 25%×4",
-        "positions": [{"secid": u["secid"], "name": u["name"], "market": "A",
-                       "weight": 25.0, "trade_ccy": "CNY"} for u in CN4]},
-        ensure_ascii=False, indent=2), encoding="utf-8")
-    (repo / "portfolio" / "multi5.json").write_text(json.dumps({
-        "id": "multi5", "name": "multi5 · 沪深300/南方原油/黄金/纳指/十年国债", "base_ccy": "CNY",
-        "strategy_binding": "multi_asset_v1",
-        "note": "五资产等权名义组合 20%×5（A股宽基/原油/黄金/美股/国债）；全部 A 股上市、人民币计价"
-                "（QDII 为人民币份额，无直接汇率敞口，存在场内溢价/折价风险）；"
-                "A股无纳斯达克综合指数ETF，以纳指100ETF(513100)近似",
-        "positions": [{"secid": u["secid"], "name": u["name"], "market": "A",
-                       "asset_type": "ETF" if u["ftype"] == "etf" else "LOF",
-                       "weight": 20.0, "trade_ccy": "CNY",
-                       "settle": u["settle"], "cost": u["cost"]} for u in MULTI5]},
-        ensure_ascii=False, indent=2), encoding="utf-8")
+    # 组合演示数据兜底（D3/2A）：仅当 portfolio 目录为空时写入。Web 侧 PG 组合
+    # 物化（core ``materialize_from_pg``）优先落同一目录；solo/离线无 PG 时保留
+    # cn4/multi5 演示能力。
+    if not any((repo / "portfolio").glob("*.json")):
+        (repo / "portfolio" / "cn4.json").write_text(json.dumps({
+            "id": "cn4", "name": "cn4 · 赛轮/永新/福耀/分众", "base_ccy": "CNY",
+            "strategy_binding": "cn4_quality_v1",
+            "note": "用户指定四标的（永新=永新股份002014.SZ）；未提供权重 → 等权名义组合 25%×4",
+            "positions": [{"secid": u["secid"], "name": u["name"], "market": "A",
+                           "weight": 25.0, "trade_ccy": "CNY"} for u in CN4]},
+            ensure_ascii=False, indent=2), encoding="utf-8")
+        (repo / "portfolio" / "multi5.json").write_text(json.dumps({
+            "id": "multi5", "name": "multi5 · 沪深300/南方原油/黄金/纳指/十年国债", "base_ccy": "CNY",
+            "strategy_binding": "multi_asset_v1",
+            "note": "五资产等权名义组合 20%×5（A股宽基/原油/黄金/美股/国债）；全部 A 股上市、人民币计价"
+                    "（QDII 为人民币份额，无直接汇率敞口，存在场内溢价/折价风险）；"
+                    "A股无纳斯达克综合指数ETF，以纳指100ETF(513100)近似",
+            "positions": [{"secid": u["secid"], "name": u["name"], "market": "A",
+                           "asset_type": "ETF" if u["ftype"] == "etf" else "LOF",
+                           "weight": 20.0, "trade_ccy": "CNY",
+                           "settle": u["settle"], "cost": u["cost"]} for u in MULTI5]},
+            ensure_ascii=False, indent=2), encoding="utf-8")
     # 因子注册表（T-R6 写保护 merge）：代码内置 defaults ⊕ 盘上用户改动——
     # 用户对 status/params/权重/锚点/启停的增删改在数据同步后完整保留（盘上独有条目
     # 标 orphan 不删）；盘上 v1（现网旧格式）仅继承 status；空盘/损坏 → 全量

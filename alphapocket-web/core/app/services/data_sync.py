@@ -2,24 +2,23 @@
 
 关键路径语义（务必与 applib ``Ctx`` 对齐）
 ----------------------------------------
-``Ctx(root=<ws_root>)`` 下：
+阶段 2 · D3（2A）起工作树**只有一处**：``ctx.local_repo`` = ``<ws>/sandbox/repo``，
+且 ``ctx.repo_dir`` 已收敛为同一路径（``Ctx`` property 别名）。``remote/`` 只剩
+版本面（``objects/`` + ``refs.json`` + ``crs.json``），不再有 ``remote/repo``
+工作副本，因此同步主链不再有 clone（旧的 rmtree+copytree+registry merge 已删除）：
 
-- 工具**实际读取位** ``ctx.local_repo`` = ``<ws>/sandbox/repo``；
-- ``ctx.repo_dir`` = ``<ws>/remote/repo`` 是 ``fetch_all`` 的**写入位**。
-
-因此同步主链固定为：
-
-1. ``fetch_all(ctx, ...)`` 写 ``<ws>/remote/repo``；
-2. **clone**：``<ws>/remote/repo`` → ``<ws>/sandbox/repo``；
-3. **materialize**：PG 权威数据物化到 ``<ws>/sandbox/repo``（``dim/security.json``
-   与 ``portfolio/{pid}.json``），使 applib 工具真能读到；
-4. **build DuckDB**：``<ws>/sandbox/repo`` JSON → ``<ws>/sandbox/data/ap.duckdb``
+1. ``fetch_all(ctx, ...)`` **直接写** ``<ws>/sandbox/repo``（bootstrap/refresh 为
+   整体重建；用户注册表改动由 ``fetch_all`` 内部的 rmtree 前快照 + merge_registry
+   保留，见 T-R6）；
+2. **materialize**：PG 权威数据物化到同一 ``<ws>/sandbox/repo``（``dim/security.json``
+   与 ``portfolio/{pid}.json``）；
+3. **build DuckDB**：``<ws>/sandbox/repo`` JSON → ``<ws>/sandbox/data/ap.duckdb``
    并计算 A/B 引擎因子（对齐 α 任务链 ``data.sync`` → ``factor.compute_alpha``
    → ``factor.compute``），供六项验证直读。
 
-**路径口径登记**：§5.2 / W4（T2.2）的组合物化写到 ``<ws>/repo/portfolio/``，与
-applib 实读的 ``<ws>/sandbox/repo/portfolio/`` 不一致；本任务**以 sandbox/repo
-为准**（让 applib 真能读到）。协调方如需兼容可在两处都写，见交付说明。
+**路径口径登记（D3 已收口）**：组合 CRUD 物化（``portfolios.materialize``）与 PG
+物化写同一目录 ``<ws>/sandbox/repo/portfolio``，四个 run 服务（review/plan/exec/
+backtest）不再需要"先物化再跑"的补偿。
 
 三 mode（§4.2）
 --------------
@@ -48,7 +47,6 @@ from __future__ import annotations
 
 import json
 import logging
-import shutil
 import time
 from collections.abc import Callable
 from datetime import date, timedelta
@@ -139,12 +137,13 @@ def _pg_universe() -> list[str]:
 
 
 def _last_bar_dates(ctx: Ctx) -> dict[str, str]:
-    """读 workspace 各标的最后 bar 日期。
+    """读工作树各标的最后 bar 日期。
 
-    依次尝试工具实读位 ``sandbox/repo`` 与 ``fetch_all`` 写入位 ``remote/repo``；
+    D3/2A：唯一工作树即 ``sandbox/repo``（``ctx.repo_dir`` 同址）；旧双根遗留
+    ``remote/repo`` 仅作回退读取（迁移窗口内老工作区可能只有它）。
     取每个 secid 的 ``dt`` 最大值（不假设序列有序）。
     """
-    for base in (ctx.local_repo, ctx.repo_dir):
+    for base in (ctx.local_repo, ctx.legacy_remote_repo):
         path = base / _DAILY_BARS_REL
         if not path.exists():
             continue
@@ -162,49 +161,30 @@ def _last_bar_dates(ctx: Ctx) -> dict[str, str]:
     return {}
 
 
-# ── clone / materialize ─────────────────────────────────────────
+# ── materialize ─────────────────────────────────────────────────
 
 
-def _clone_to_sandbox(ctx: Ctx) -> int:
-    """``<ws>/remote/repo`` → ``<ws>/sandbox/repo``（rmtree+copytree，返回文件数）。
+def work_tree_files(ctx: Ctx) -> int:
+    """工作树文件数（同步结果里的 ``cloned_files`` 口径，D3 后不再有 clone）。
 
-    等价 ``applib.repo.repo_clone`` 的文件级镜像，但不触发其内部 ``seed_remote``
-    （provenance 缺失时会注入模拟种子）与版本面（refs/objects）写入，保持同步链
-    确定性；语义差异登记见模块 docstring。
-
-    因子注册表写保护（T-R6/T-R12 语义，对齐 RUNBOOK）：clone 会整体替换 sandbox/repo，
-    而用户经引擎 API 的注册表改动只落在 sandbox——故 clone 前**先快照 sandbox 注册表**，
-    clone 后按 ``merge_registry(sandbox快照, remote注册表)`` 回写：用户改动（含门禁
-    新增因子）在每次同步后完整保留；sandbox 无注册表（首次）→ 保持 remote 原样。
+    单根下等于"本次同步后 ``sandbox/repo`` 的文件数"，字段名保留以兼容既有 API。
     """
-    from applib.engines.base import export_registry_v2, load_registry_raw, merge_registry
-
-    ctx.ensure_sandbox()
-    pre_local_registry = load_registry_raw(ctx.local_repo)
-    if ctx.local_repo.exists():
-        shutil.rmtree(ctx.local_repo, ignore_errors=True)
-    shutil.copytree(ctx.repo_dir, ctx.local_repo)
-    if isinstance(pre_local_registry, dict) and pre_local_registry:
-        reg_path = ctx.local_repo / "factors" / "registry.json"
-        defaults = load_registry_raw(ctx.repo_dir)
-        merged = merge_registry(
-            pre_local_registry, defaults if isinstance(defaults, dict) and defaults
-            else export_registry_v2())
-        reg_path.parent.mkdir(parents=True, exist_ok=True)
-        reg_path.write_text(json.dumps(merged, ensure_ascii=False, indent=2),
-                            encoding="utf-8")
+    if not ctx.local_repo.exists():
+        return 0
     return sum(1 for p in ctx.local_repo.rglob("*") if p.is_file())
 
 
 def materialize_from_pg(ctx: Ctx) -> dict[str, Any]:
-    """把 PG 权威数据物化到 ``<ws>/sandbox/repo``（工具实读位）。
+    """把 PG 权威数据物化到 ``<ws>/sandbox/repo``（唯一工作树）。
 
     - ``dim/security.json``：PG securities 全集（字段对齐 applib ``fetch_all`` 形态）；
     - ``portfolio/{pid}.json``：PG 全部 active 组合（复用 W4 ``build_materialized``
       构造，applib 兼容形态见 §5.2）。
 
-    portfolio 目录先清空再写，保证与 PG active 集合一致（不被 ``fetch_all`` 的
-    硬编码 ``cn4/multi5`` 残留污染）。
+    portfolio 目录处置（D3/2A 调整）：**仅当 PG 有 active 组合时**先清空再写，保证
+    与 PG active 集合一致（不被 ``fetch_all`` 的演示 ``cn4/multi5`` 残留污染）；
+    PG 无 active 组合（solo/离线/首次部署）时不动目录——保留 ``fetch_all`` 写入的
+    cn4/multi5 演示组合，避免"同步一次组合就消失"。
     """
     with session_scope() as db:
         secs = db.execute(select(Security).order_by(Security.secid)).scalars().all()
@@ -237,10 +217,11 @@ def materialize_from_pg(ctx: Ctx) -> dict[str, Any]:
     dim_path.parent.mkdir(parents=True, exist_ok=True)
     dim_path.write_text(json.dumps(dim_rows, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    pdir = ctx.local_repo / "portfolio"
+    pdir = ctx.portfolio_dir
     pdir.mkdir(parents=True, exist_ok=True)
-    for stale in pdir.glob("*.json"):
-        stale.unlink()
+    if portfolio_payloads:                       # 仅 PG 有组合时才接管该目录
+        for stale in pdir.glob("*.json"):
+            stale.unlink()
     for pid, payload in portfolio_payloads:
         (pdir / f"{pid}.json").write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -347,7 +328,7 @@ def build_duckdb(ctx: Ctx) -> dict[str, Any]:
         bars = {}
     rows = sum(len(v) for v in bars.values() if isinstance(v, list)) if isinstance(bars, dict) else 0
     if rows == 0:
-        # α ``fetch_all`` 整体重建 remote/repo；增量窗口无新行情时快照为空。
+        # α ``fetch_all`` 整体重建工作树；增量窗口无新行情时快照为空。
         # 空快照无法重建因子，物化只会掩盖问题 → 跳过，交由六项验证如实报红。
         logger.warning(
             "跳过 DuckDB 物化：sandbox/repo/market/daily_bars.json 为空快照（增量窗口无新行情）；"
@@ -461,8 +442,8 @@ def sync_workspace(
         raise
     record_upstream_success()
 
-    _report(progress, 70, "clone remote → sandbox")
-    cloned_files = _clone_to_sandbox(ctx)
+    _report(progress, 70, "工作树就位（单根 sandbox/repo）")
+    tree_files = work_tree_files(ctx)
 
     # Q-fix：按权威 universe（PG securities）清理孤儿数据（git 基线/L1 快照携带的
     # 旧版标的），随后物化层（PG/DuckDB 全量重建）自然收敛——不再依赖 bootstrap 兜底。
@@ -496,7 +477,7 @@ def sync_workspace(
         "as_of": as_of.isoformat() if as_of else None,
         "securities": materialized["securities"],
         "portfolios": materialized["portfolios"],
-        "cloned_files": cloned_files,
+        "cloned_files": tree_files,
         "duckdb": duckdb_stats,
         "duration_s": duration,
     }

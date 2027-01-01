@@ -5,14 +5,13 @@
 ``run_backtest_job`` 为异步 job 函数体（由 ``POST /portfolios/{id}/backtest`` 提交）：
 
 1. ``Ctx(root=ws_root)`` + ``ensure_sandbox()``；
-2. **物化**：``data_sync.materialize_from_pg(ctx)``（PG securities + active portfolios →
-   工具实读位 ``<ws>/sandbox/repo``）；
-3. 读 ``portfolio/{pid}.json``（不存在 → ``NOT_FOUND``）与 ``market/daily_bars.json``；
-4. **参数兜底校验**（端点已同步校验一遍；此处再校验，保证任意调用方一致）：
+2. 读 ``sandbox/repo/portfolio/{pid}.json``（组合 CRUD 物化位 = 工具读位，D3；
+   不存在 → ``NOT_FOUND``）与 ``market/daily_bars.json``；
+3. **参数兜底校验**（端点已同步校验一遍；此处再校验，保证任意调用方一致）：
    ``rebalance ∈ REBALANCE_CHOICES``、``start ≤ end``、``benchmark_secid`` 存在于 bars；
-5. ``applib.backtest.run_backtest``（T3.1 已参数化）→ ``BT.write_all`` 产物三件套
+4. ``applib.backtest.run_backtest``（T3.1 已参数化）→ ``BT.write_all`` 产物三件套
    （``backtest.{json,md,html}``）→ 上传产物（MinIO）→ 写 ``runs`` 记录；
-6. 返回 ``{"run_uid", "artifact_keys", "summary"}``（落 ``jobs.result``）。
+5. 返回 ``{"run_uid", "artifact_keys", "summary"}``（落 ``jobs.result``）。
 
 summary 字段冻结（§6.2「核心指标含 strategy/benchmark/excess」，供 T6.5 前端直接读）
 ------------------------------------------------------------------------------
@@ -129,12 +128,8 @@ def run_backtest_job(
     ctx = Ctx(root=Path(ws_root))
     ctx.ensure_sandbox()
 
-    # 物化：PG securities + active portfolios → <ws>/sandbox/repo（applib 实读位）
-    from app.services.data_sync import materialize_from_pg
-
-    materialize_from_pg(ctx)
-
-    pf_path = ctx.local_repo / "portfolio" / f"{pid}.json"
+    # D3/2A：组合 CRUD 物化位 = 工具读位（<ws>/sandbox/repo），无需"先物化再跑"
+    pf_path = ctx.portfolio_file(pid)
     if not pf_path.exists():
         raise AppError(ErrorCode.NOT_FOUND, f"组合不存在或未物化：{pid}")
     bars_path = ctx.local_repo / "market" / "daily_bars.json"

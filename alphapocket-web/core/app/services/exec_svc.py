@@ -142,13 +142,10 @@ def get_portfolio_or_404(db: Session, pid: str) -> Portfolio:
 
 
 def _review_now(ws_root: Path, pid: str) -> dict[str, Any]:
-    """物化 PG → workspace，跑 ``portfolio_review`` 取「最新 review 数据」。"""
+    """跑 ``portfolio_review`` 取「最新 review 数据」（D3：组合已在唯一工作树）。"""
     ctx = Ctx(root=ws_root)
     ctx.ensure_sandbox()
-    from app.services.data_sync import materialize_from_pg
-
-    materialize_from_pg(ctx)
-    if not (ctx.local_repo / "portfolio" / f"{pid}.json").exists():
+    if not ctx.portfolio_file(pid).exists():
         raise AppError(ErrorCode.NOT_FOUND, f"组合不存在或未物化：{pid}")
     review = tools.portfolio_review({"portfolio": pid}, ctx)
     if "error" in review:

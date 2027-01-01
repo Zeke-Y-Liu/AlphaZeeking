@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # T3.3 — 基线数据就位 + 增量同步（非 bootstrap）
-# git 内 remote/repo（重置存活）→ var/ws/default/remote/repo → core incremental
+# git 内 remote/repo（仓库快照，重置存活）→ var/ws/default/sandbox/repo → core incremental
+# D3/2A：工作树唯一 = sandbox/repo（旧 remote/repo 只作版本面/迁移源，不再写）
 # 前置：三件套已起（core :8082）、restore-l1 完成（seed/业务数据在）
 set -uo pipefail
 CK_SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -8,12 +9,12 @@ CK_SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 source "$CK_SCRIPTS/ck-env.sh"
 
 WS=$CK_ROOT/var/ws/default
-mkdir -p "$WS/remote"
+mkdir -p "$WS/sandbox"
 
-say "git 内基线数据 → workspace …"
-rm -rf "$WS/remote/repo"
-cp -r "$CK_REPO/alphapocket/remote/repo" "$WS/remote/repo"
-say "OK（$(du -sh "$WS/remote/repo" | awk '{print $1}')）"
+say "git 内基线数据 → workspace 工作树（sandbox/repo）…"
+rm -rf "$WS/sandbox/repo"
+cp -r "$CK_REPO/alphapocket/remote/repo" "$WS/sandbox/repo"
+say "OK（$(du -sh "$WS/sandbox/repo" | awk '{print $1}')）"
 
 # .env 兜底（MinIO 端口；重置后常丢）
 if [ ! -f "$CK_ROOT/.env" ]; then

@@ -117,7 +117,8 @@ def _rand_pid(prefix: str = "pf") -> str:
 
 
 def _materialized_path(ws_root: Path, pid: str) -> Path:
-    return ws_root / "repo" / "portfolio" / f"{pid}.json"
+    # D3/2A：组合物化位 = 唯一工作树 sandbox/repo（旧 <ws>/repo/portfolio 已废弃）
+    return ws_root / "sandbox" / "repo" / "portfolio" / f"{pid}.json"
 
 
 def _alpha_multi5() -> dict:

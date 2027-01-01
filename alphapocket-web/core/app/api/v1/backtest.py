@@ -67,8 +67,9 @@ def _get_or_404(db: Session, pid: str) -> Portfolio:
 
 
 def _load_bars(settings: Settings) -> dict[str, Any] | None:
-    """读工作区 bars（sandbox/repo 优先，``remote/repo`` 回退）；缺失/损坏 → ``None``。
+    """读工作区 bars（sandbox/repo 唯一工作树优先；旧双根 ``remote/repo`` 兼容回退）。
 
+    ``remote/repo`` 自 D3/2A 起不再写入，仅服务迁移窗口内的老工作区。
     返回 ``None`` 表示「无法校验」（交给服务层/job 处理），绝不抛异常。
     """
     root = settings.workspace_path

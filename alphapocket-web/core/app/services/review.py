@@ -5,10 +5,8 @@
 ``run_review`` 为异步 job 函数体（由 ``POST /portfolios/{id}/review`` 提交）：
 
 1. ``Ctx(root=ws_root)`` + ``ensure_sandbox()``；
-2. **物化**：``data_sync.materialize_from_pg(ctx)``（把 PG 的 securities + active
-   portfolios 写到工具实读位 ``<ws>/sandbox/repo``；注意 T2.2 组合 CRUD 物化写的是
-   ``<ws>/repo/portfolio/``，与 applib 实读位不一致，故 review 必须先物化再跑工具）；
-   组合文件不存在 → ``AppError(NOT_FOUND)``；
+2. **直读组合**：``sandbox/repo/portfolio/{pid}.json``（D3/2A 起组合 CRUD 物化位
+   与工具读位同址，不再需要"先物化再跑"补偿）；组合文件不存在 → ``AppError(NOT_FOUND)``；
 3. **缺口自愈**（best-effort）：``_ensure_gap`` 在 ``review_auto_incremental`` 开关
    为真时，若持仓在 ``daily_bars.json`` 中缺 bar，则尝试增量同步；全程 try/except，
    失败只 ``logger.warning`` 不阻断；
@@ -156,11 +154,8 @@ def run_review(
     ctx = Ctx(root=Path(ws_root))
     ctx.ensure_sandbox()
 
-    # 2) 物化：PG securities + active portfolios → <ws>/sandbox/repo（applib 实读位）
-    from app.services.data_sync import materialize_from_pg
-
-    materialize_from_pg(ctx)
-    if not (ctx.local_repo / "portfolio" / f"{pid}.json").exists():
+    # D3/2A：组合 CRUD 物化位 = 工具读位（<ws>/sandbox/repo），无需"先物化再跑"
+    if not ctx.portfolio_file(pid).exists():
         raise AppError(ErrorCode.NOT_FOUND, f"组合不存在或未物化：{pid}")
 
     # 3) 缺口自愈（best-effort）

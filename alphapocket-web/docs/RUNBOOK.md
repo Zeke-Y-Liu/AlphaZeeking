@@ -135,9 +135,14 @@ DatasetSpec），每个数据集的 `sources[]` 按 `primary / cross / reconcile
   同步（含 rmtree 重建）前先快照、尾部按 merge 语义回写——用户的指标启停/调参跨
   同步保留；管理入口为 `ap metric …` CLI 与 `engine.metrics.*` MCP（API.md §7）。
 - **同步语义（2026-10-09 起）**：`incremental` / `refresh` 走**增量合并**——
-  `fetch_all` 先快照 remote/repo 可合并数据集再重建，按 secid 合并（旧尾 + 新窗口，
+  `fetch_all` 先快照工作树可合并数据集再重建，按 secid 合并（旧尾 + 新窗口，
   重叠日以新为准）；空窗口或个别标的拉取失败时旧数据完整保留，**不再出现"一次增量
   把已绿数据拉红"**。`bootstrap` 仍为全量整体重建。
+- **工作树唯一（阶段 2 · D3/2A，2026-12-17 起）**：`<ws>/sandbox/repo` 是唯一可写根
+  （`fetch_all` 写入位 = 工具读位 = 组合物化位）；`<ws>/remote/` 只留版本面
+  （`objects/` + `refs.json` + `crs.json`），`remote/repo` 不再写入（仅作迁移源与
+  回退读取，可安全删除）。旧的 `<ws>/repo/portfolio/*.json` 在首次 `ensure_sandbox()`
+  时一次性并入 `sandbox/repo/portfolio`，登记在 `<ws>/sandbox/.layout_migration.json`。
 - **calendar_check 尾部豁免**：末根落后 1 个交易日且腾讯交叉源已有该日 →
   「发布滞后豁免」（新浪港股个别标的收盘后延迟发布，实测可达数小时）；腾讯亦无 →
   「尾部无行情豁免」（停牌）。落后 ≥2 个交易日且腾讯有更新仍判 FAIL（真缺失）。
@@ -159,12 +164,12 @@ T3/T7 的回测与执行单锚点回归只读 **α 快照**，不依赖外网：
 | 用途 | 默认路径 | 覆盖环境变量 |
 | --- | --- | --- |
 | α 根 | `/workspace/alphapocket` | `AP_ALPHA_REPO_DIR` |
-| 评估/回测快照 repo | `<α根>/remote/repo` | `AP_ALPHA_SNAPSHOT` |
+| 评估/回测快照 repo | `<α根>/remote/repo`（git 内快照，只读；D3 后运行时工作树为 `<ws>/sandbox/repo`） | `AP_ALPHA_SNAPSHOT` |
 | A2 回测锚点产物 | `<α根>/sandbox/artifacts/bt_20261005_063846_98bce9/backtest.json` | `AP_ALPHA_A2` |
 | A4 执行单锚点产物 | `<α根>/sandbox/artifacts/run_20261005_072944_1cb997/exec_order.json` | `AP_ALPHA_A4_RUN` |
 
-刷新流程：用 α CLI 在 `alphapocket/` 内重新生成
-`remote/repo`（`ap fetch` / `ap clone`）与 `sandbox/artifacts/**`（`ap run` / `ap backtest` /
+刷新流程：用 α CLI 在 `alphapocket/` 内重新生成工作树 `sandbox/repo`（`ap fetch`；D3 前为
+`remote/repo`）与 `sandbox/artifacts/**`（`ap run` / `ap backtest` /
 `ap exec-plan`），再更新上表锚点常量（见 `core/tests/test_backtest_params.py`、
 `core/tests/test_exec_orders.py`）。锚点按 §10.2 冻结，改动必须显式评审。
 

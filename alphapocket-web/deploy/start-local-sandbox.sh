@@ -141,10 +141,10 @@ if not c.bucket_exists("ap-artifacts"):
     c.make_bucket("ap-artifacts")
 PY
 
-  # 基线数据就位（git 内 remote/repo，避免 bootstrap 从零拉取）
-  mkdir -p "$ROOT/var/ws/default/remote"
-  rm -rf "$ROOT/var/ws/default/remote/repo"
-  cp -r "$ALPHA_ROOT/remote/repo" "$ROOT/var/ws/default/remote/repo" 2>/dev/null || true
+  # 基线数据就位（git 内 remote/repo 快照 → 唯一工作树 sandbox/repo，避免 bootstrap 从零拉取）
+  mkdir -p "$ROOT/var/ws/default/sandbox"
+  rm -rf "$ROOT/var/ws/default/sandbox/repo"
+  cp -r "$ALPHA_ROOT/remote/repo" "$ROOT/var/ws/default/sandbox/repo" 2>/dev/null || true
 
   start_apps
   gate_and_report "SLOW"

@@ -4,8 +4,9 @@
 ----
 1. **校验**（冻结契约 §6.2）：标的已注册 / 权重>0 / 组合内 secid 去重 /
    权重和 ∈ [99.5, 100.5]（越界附归一建议）；``equal_weight`` 时忽略入参权重等分。
-2. **物化**：把组合写入 ``workspace_root/<ws>/repo/portfolio/{pid}.json``，形态与
-   V4-α ``remote/repo/portfolio/*.json`` 逐字段对齐（applib 工具零改动直接读）。
+2. **物化**：把组合写入 ``workspace_root/<ws>/sandbox/repo/portfolio/{pid}.json``
+   （D3/2A 唯一工作树；形态与 V4-α ``remote/repo/portfolio/*.json`` 逐字段对齐，
+   applib 工具零改动直接读）。
 3. **审计**：变更写 ``audit_log``（``entity="portfolio"``，``action∈{create,update,delete}``）。
 
 物化 JSON 说明（与 §5.2 / α 契约对齐）
@@ -214,9 +215,18 @@ def materialize(
     settings: Settings,
     ws_name: str = "default",
 ) -> Path:
-    """写 ``workspace_root/<ws>/repo/portfolio/{pid}.json``，返回文件路径。"""
+    """写 ``workspace_root/<ws>/sandbox/repo/portfolio/{pid}.json``，返回文件路径。
+
+    D3/2A：目标从旧的 ``<ws>/repo/portfolio``（工具读不到的双写根）改为唯一工作树
+    ``sandbox/repo``——与 ``data_sync.materialize_from_pg`` 同一处（``Ctx.portfolio_dir``），
+    因此 review/plan/exec/backtest 不再需要"先物化再跑"的补偿。
+    """
+    from applib.ctx import Ctx
+
     root = WorkspaceManager(settings).ensure(ws_name)
-    target_dir = root / "repo" / "portfolio"
+    ctx = Ctx(root=root)
+    ctx.ensure_sandbox()                    # 含旧布局一次性迁移（<ws>/repo/portfolio）
+    target_dir = ctx.portfolio_dir
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / f"{portfolio.pid}.json"
     data = build_materialized(portfolio, positions, secmap)

@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-REPO = ROOT / "remote" / "repo"           # 行情 closes（eval 数据面）
+REPO = (ROOT / "sandbox" / "repo") if (ROOT / "sandbox" / "repo").exists() else (ROOT / "remote" / "repo")  # D3：唯一工作树优先；行情 closes（eval 数据面）
 SB_REPO = ROOT / "sandbox" / "repo"       # 状态真源 + hypothesis/registry
 DB = ROOT / "sandbox" / "data" / "fl.duckdb"
 SIX = ("mom_12_1", "mom_6_1", "mom_industry_adj",

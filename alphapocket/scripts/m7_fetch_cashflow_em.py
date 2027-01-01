@@ -23,8 +23,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-FUND = ROOT / "remote" / "repo" / "factors" / "fundamental_values.json"
-PROV = ROOT / "remote" / "repo" / "market" / "provenance.json"
+_WORK_REPO = ((ROOT / "sandbox" / "repo") if (ROOT / "sandbox" / "repo").exists()
+              else (ROOT / "remote" / "repo"))      # D3：唯一工作树优先，git 快照回退
+FUND = _WORK_REPO / "factors" / "fundamental_values.json"
+PROV = _WORK_REPO / "market" / "provenance.json"
 
 # 东财现金流量表折旧摊销四列（现金流量表补充资料口径，单位：元）
 _DEP_COLS = ("FA_IR_DEPR", "IA_AMORTIZE", "LPE_AMORTIZE", "USERIGHT_ASSET_AMORTIZE")

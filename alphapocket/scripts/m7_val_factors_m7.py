@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-REPO = ROOT / "remote" / "repo"           # 物化数据面（defs 回落包内 applib/flkit/defs）
+REPO = (ROOT / "sandbox" / "repo") if (ROOT / "sandbox" / "repo").exists() else (ROOT / "remote" / "repo")  # D3：唯一工作树优先，git 快照回退；物化数据面（defs 回落包内 applib/flkit/defs）
 SB_REPO = ROOT / "sandbox" / "repo"       # 状态真源 + hypothesis/registry.json
 DB = ROOT / "sandbox" / "data" / "fl.duckdb"
 NEW = ("val_pb_lf", "val_ps_ttm", "val_ev_ebitda", "val_div_yield")

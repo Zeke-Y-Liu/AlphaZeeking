@@ -47,7 +47,10 @@ def _market_of(secid: str) -> str:
 
 
 def _bars_paths(ws_root: str | Path) -> tuple[Path, Path]:
-    """候选 daily_bars.json 路径：工具实读位优先，``remote/repo`` 回退。"""
+    """候选 daily_bars.json 路径：唯一工作树优先，旧双根遗留 ``remote/repo`` 回退。
+
+    D3/2A 后 ``remote/repo`` 不再被写入，仅用于迁移窗口内老工作区的兼容读取。
+    """
     root = Path(ws_root)
     return (root / "sandbox" / "repo" / _DAILY_BARS_REL, root / "remote" / "repo" / _DAILY_BARS_REL)
 
