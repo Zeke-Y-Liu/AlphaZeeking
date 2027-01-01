@@ -1041,7 +1041,7 @@ def _retry(fn, n=3, wait=2.0):
 
 # 可合并数据集 → repo 相对路径（快照/合并面；其余数据集全量重写语义不变）
 # T-R9：由数据集注册表派生（声明即文档）——新增数据集只改 applib/datasets/ 的 spec，
-# 此处自动接管；replace/registry_merge 有各自写入口（全量重写 / T-R6 merge_registry），不入快照面。
+# 此处自动接管；replace/registry_merge 有各自写入口（全量重写 / 原样字节回写，D4/4A），不入快照面。
 _MERGEABLE: dict[str, str] = {s.name: s.path for s in _active_specs()
                               if s.merge_policy not in NON_SNAPSHOT_POLICIES}
 
@@ -1206,11 +1206,12 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
     # spec.merge_policy 分派合并（T-R10：语义真源在 datasets/merge.py）。
     # 旧行为：rmtree 后仅写增量窗口 → 历史丢失、空窗口 → 空快照，六项验证全红。
     merge_base = _snapshot_mergeable(repo) if mode == "incremental" else None
-    # T-R6 写保护：注册表随下方 rmtree 整体消失——必须先原样取走（v1/v2/损坏均容忍），
-    # 尾部 merge_registry 以此为「盘上用户改动」参与合并。T-R12 总验收实测回归：
-    # 若 rmtree 后才读盘，用户的指标增删改会在每次同步后丢失。
-    from .engines.base import load_registry_raw
-    pre_registry = load_registry_raw(repo)
+    # D4/4A：注册表是**用户配置**，不属 fetch 的重建面——rmtree 前原样取走字节，
+    # 重建后逐字节写回（不合并、不改写、不刷 updated_at）。盘上无注册表（首次
+    # bootstrap）才写代码内置默认 v2。语义变更：旧的 merge 补丁（合并默认指标）
+    # 已取消，需要把新增默认指标并入盘上文件时走显式 `ap registry-reconcile`。
+    reg_rel = Path("factors") / "registry.json"
+    pre_registry_bytes = (repo / reg_rel).read_bytes() if (repo / reg_rel).exists() else None
     if repo.exists():
         import shutil
         shutil.rmtree(repo)               # 单根重建：sandbox/repo 整体重建（D3/2A）
@@ -1626,14 +1627,16 @@ def fetch_all(ctx, start: str = "2021-01-01", fin_start_year: str = "2019",
                            "weight": 20.0, "trade_ccy": "CNY",
                            "settle": u["settle"], "cost": u["cost"]} for u in MULTI5]},
             ensure_ascii=False, indent=2), encoding="utf-8")
-    # 因子注册表（T-R6 写保护 merge）：代码内置 defaults ⊕ 盘上用户改动——
-    # 用户对 status/params/权重/锚点/启停的增删改在数据同步后完整保留（盘上独有条目
-    # 标 orphan 不删）；盘上 v1（现网旧格式）仅继承 status；空盘/损坏 → 全量
-    # defaults（等价现状）。注意「盘上」= rmtree 前快照 pre_registry（见函数头部）。
-    from .engines.base import export_registry_v2, merge_registry
-    merged_registry = merge_registry(pre_registry, export_registry_v2())
-    (repo / "factors" / "registry.json").write_text(
-        json.dumps(merged_registry, ensure_ascii=False, indent=2), encoding="utf-8")
+    # 因子注册表（D4/4A：JSON 唯一权威）：原样回写 rmtree 前的字节 → 同步前后
+    # 逐字节一致（含 updated_at/字段顺序），不 merge、不加 _merge 键。空盘（首次
+    # bootstrap）才落代码内置默认 v2（export_registry_v2），保证工具面可用。
+    reg_path = repo / reg_rel
+    if pre_registry_bytes is not None:
+        reg_path.write_bytes(pre_registry_bytes)
+    else:
+        from .engines.base import export_registry_v2
+        reg_path.write_text(
+            json.dumps(export_registry_v2(), ensure_ascii=False, indent=2), encoding="utf-8")
     (repo / "market" / "fx.json").write_text(json.dumps({
         **fetch_fx(),
         "note": "V4-β 多市场组合需要：港元/美元持仓按 HKD_CNY/USD_CNY 折算人民币口径；"

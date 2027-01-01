@@ -1,8 +1,8 @@
 """registry 写保护 merge 测试（T-R6）
 
 覆盖 merge_registry 五条核心规则 + v1 继承 + 空盘 bootstrap + 权重表整取 +
-signals merge + anchors 过滤 + 逐键合并 + datasource 接入端到端（用户改动在
-数据同步后完整保留、merge 结果必过 validate_registry 红线）。
+signals merge + anchors 过滤 + 逐键合并 + D4/4A 语义（fetch 原样字节回写不改写、
+reconcile 为唯一显式升级入口、merge 结果必过 validate_registry 红线）。
 
 运行：cd alphapocket && python -m pytest tests/test_registry_writeprotect.py -q
 """
@@ -289,7 +289,8 @@ def test_end_to_end_datasource_write_protects_user_edits(tmp_path):
     (repo / "factors" / "registry.json").write_text(
         json.dumps(disk, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # 2) fetch_all 写入段同款调用（datasource.py L1510-1513）
+    # 2) 显式对账同款调用（D4/4A：fetch 不再自动 merge，改由 registry.reconcile 触发；
+    #    合并实现仍是 engines.base.merge_registry 这一处）
     merged = merge_registry(load_registry_raw(repo), export_registry_v2())
     (repo / "factors" / "registry.json").write_text(
         json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -316,30 +317,58 @@ def test_end_to_end_datasource_write_protects_user_edits(tmp_path):
 
 
 def test_fetch_rmtree_preserves_user_registry(tmp_path):
-    """回归（T-R12 总验收实测发现）：fetch_all 各模式都 rmtree(repo) 整体重建，
-    注册表若在 rmtree 后才读取，用户改动必丢。修复语义：rmtree 前先 load_registry_raw
-    快照、尾部以快照参与 merge_registry——按 fetch_all 的真实顺序重放该序列钉死。
+    """回归（D4/4A）：fetch_all 各模式都 rmtree(repo) 整体重建，注册表**不属重建面**。
+
+    语义：rmtree 前取走原始字节、尾部原样写回 → 同步前后**逐字节一致**
+    （不改写、不刷 updated_at、不生成 _merge 键）；旧实现是 merge 默认指标回写。
+    按 fetch_all 的真实顺序重放该序列钉死。
     """
     repo = tmp_path / "repo"
     (repo / "factors").mkdir(parents=True)
     disk = export_registry_v2()
     next(m for m in disk["engines"]["macro"]["metrics"] if m["id"] == "m2_yoy")["status"] = "inactive"
     disk["version"] = REGISTRY_VERSION
-    (repo / "factors" / "registry.json").write_text(
-        json.dumps(disk, ensure_ascii=False, indent=2), encoding="utf-8")
+    disk["updated_at"] = "2026-01-02T03:04:05"           # 用户侧时间戳必须原样保留
+    raw = json.dumps(disk, ensure_ascii=False, indent=2).encode("utf-8")
+    (repo / "factors" / "registry.json").write_bytes(raw)
 
-    # ── fetch_all 真实顺序（datasource.py：函数头部快照 → rmtree → 尾部 merge）──
-    pre_registry = load_registry_raw(repo)                # rmtree 前取走（修复点）
+    # ── fetch_all 真实顺序（datasource.py：函数头部取字节 → rmtree → 尾部原样回写）──
+    reg_rel = "factors/registry.json"
+    pre = (repo / reg_rel).read_bytes()
     shutil.rmtree(repo)                                   # 整体重建（注册表一并消失）
     (repo / "factors").mkdir(parents=True)                # 重建目录（fetch 过程不写注册表）
-    merged = merge_registry(pre_registry, export_registry_v2())
-    (repo / "factors" / "registry.json").write_text(
-        json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+    (repo / reg_rel).write_bytes(pre)                     # D4/4A：原样回写（无 merge）
 
+    assert (repo / reg_rel).read_bytes() == raw           # 逐字节一致（含 updated_at/缩进）
     reg = load_registry(repo)
     m2 = next(m for m in reg["engines"]["macro"]["metrics"] if m["id"] == "m2_yoy")
     assert m2["status"] == "inactive"                     # 用户改动跨 rmtree 保留
     assert validate_registry(reg) == []
+
+
+def test_registry_reconcile_is_explicit_upgrade_path(tmp_path):
+    """D4/4A：代码新增指标不再随同步自动并入，改由 registry.reconcile 显式触发。"""
+    from applib import tools as T
+    from applib.ctx import Ctx
+
+    repo = tmp_path / "sandbox" / "repo"
+    (repo / "factors").mkdir(parents=True)
+    disk = export_registry_v2()
+    disk["engines"]["alpha"]["metrics"] = [
+        m for m in disk["engines"]["alpha"]["metrics"] if m["id"] != "val_pe_ttm"]
+    (repo / "factors" / "registry.json").write_text(
+        json.dumps(disk, ensure_ascii=False, indent=2), encoding="utf-8")
+    ctx = Ctx(remote_dir=tmp_path / "remote", sandbox_dir=tmp_path / "sandbox")
+
+    dry = T.registry_reconcile({"dry_run": True}, ctx)
+    assert dry["reconciled"] is False and "val_pe_ttm" in dry["diff"]["added"]
+    assert "val_pe_ttm" not in (repo / "factors" / "registry.json").read_text(encoding="utf-8")
+
+    out = T.registry_reconcile({}, ctx)
+    assert out["reconciled"] is True
+    reg = json.loads((repo / "factors" / "registry.json").read_text(encoding="utf-8"))
+    assert validate_registry(reg) == []
+    assert any(m["id"] == "val_pe_ttm" for m in reg["engines"]["alpha"]["metrics"])
 
 
 def test_load_registry_raw_passthrough(tmp_path):

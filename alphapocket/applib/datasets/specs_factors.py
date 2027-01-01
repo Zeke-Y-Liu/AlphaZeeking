@@ -24,7 +24,8 @@ SPECS: list[DatasetSpec] = [
         verifications=[],
         sources=[SourceRef("code_defaults", "primary",
                            "engines.base.export_registry_v2（内置 defaults）"),
-                 SourceRef("on_disk", "reconcile", "engines.base.merge_registry（T-R6 写保护合并）",
-                           "唯一写入口 apply_metric_change（T-R7）；用户改动优先，盘上独有条目标 orphan 不删")],
+                 SourceRef("on_disk", "reconcile", "engines.base.merge_registry（显式 registry.reconcile 工具）",
+                           "唯一写入口 apply_metric_change（T-R7）；fetch 原样字节回写（D4/4A），"
+                           "需要并入代码新增指标时显式跑 reconcile（用户改动优先，盘上独有条目标 orphan 不删）")],
         note="指标注册表（配置非行情；登记为数据集以纳入同步/审计面，写入口在 T-R6 已实现）"),
 ]

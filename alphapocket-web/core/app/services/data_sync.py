@@ -8,13 +8,15 @@
 工作副本，因此同步主链不再有 clone（旧的 rmtree+copytree+registry merge 已删除）：
 
 1. ``fetch_all(ctx, ...)`` **直接写** ``<ws>/sandbox/repo``（bootstrap/refresh 为
-   整体重建；用户注册表改动由 ``fetch_all`` 内部的 rmtree 前快照 + merge_registry
-   保留，见 T-R6）；
+   整体重建；注册表是用户配置、不属重建面——D4/4A 起由 ``fetch_all`` 在 rmtree 前
+   取字节、重建后**原样回写**，同步前后逐字节一致，不再 merge）；
 2. **materialize**：PG 权威数据物化到同一 ``<ws>/sandbox/repo``（``dim/security.json``
    与 ``portfolio/{pid}.json``）；
 3. **build DuckDB**：``<ws>/sandbox/repo`` JSON → ``<ws>/sandbox/data/ap.duckdb``
    并计算 A/B 引擎因子（对齐 α 任务链 ``data.sync`` → ``factor.compute_alpha``
-   → ``factor.compute``），供六项验证直读。
+   → ``factor.compute``），供六项验证直读；
+4. **注册表快照**（D4/4A）：同步尾把盘上注册表按 HEAD commit 幂等写入 PG
+   ``registry_snapshots``（只读审计镜像，失败不阻断 job；权威始终是盘上 JSON）。
 
 **路径口径登记（D3 已收口）**：组合 CRUD 物化（``portfolios.materialize``）与 PG
 物化写同一目录 ``<ws>/sandbox/repo/portfolio``，四个 run 服务（review/plan/exec/
@@ -481,6 +483,18 @@ def sync_workspace(
         "duckdb": duckdb_stats,
         "duration_s": duration,
     }
+
+    # D4/4A：注册表只读快照（PG 侧审计镜像；按 HEAD commit 幂等）。
+    # 权威仍是盘上 JSON——快照失败/连库失败绝不让同步 job failed（与 verify_hook 同策略）。
+    _report(progress, 92, "注册表快照（PG 只读镜像）")
+    try:
+        from app.services.registry_snapshot import capture
+
+        with session_scope() as db:
+            result["registry_snapshot"] = capture(db, ctx)
+    except Exception:                                    # noqa: BLE001 - 快照不阻断同步
+        logger.warning("注册表快照写入失败（不影响同步）：%s", ctx.local_repo, exc_info=True)
+        result["registry_snapshot"] = {"captured": False, "reason": "PG 不可用或写入失败"}
 
     # T1.6 钩子：调用方未显式传入且 job_id 非空时，默认执行六项验证并写 verify_results
     # （延迟导入规避循环导入；verify_hook 内部吸收异常，写库失败绝不让同步 job failed）

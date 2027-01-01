@@ -3,10 +3,11 @@
 根治 fetch_all 覆盖式写库（T-R1 盘点 L781 rmtree + _reg 直接覆盖写）：
 - 快照守护：rmtree 前 ``snapshot_guard`` 抢救用户登记面与历史 K 线。合并回写
   侧由现役链路承接——``fetch_all`` 增量段走 ``datasets.merge.apply_policy``，
-  注册表走 ``engines.base.merge_registry``（先取走盘上 registry 再整体重建）。
+  注册表合并（唯一实现）在 ``engines.base.merge_registry``，由显式
+  ``registry.reconcile`` 工具调用（D4/4A：fetch 不再自动合并，见下）。
 - 三语义：
-  1. **覆盖→merge**：``merge_registry`` / ``merge_portfolio``（条目级字段合并）、
-     ``merge_bars``（K 线 union：同 dt 新值覆盖=点位修正，旧 dt 保留=历史不丢）。
+  1. **覆盖→merge**：``merge_portfolio``（条目级字段合并）、``merge_bars``
+     （K 线 union：同 dt 新值覆盖=点位修正，旧 dt 保留=历史不丢）。
   2. **用户改动优先**：old 条目字段与机器基线（本次将写出的 new）不一致 →
      视为用户改动，保 old（冲突时用户胜出，红线 2）；机器维护字段除外
      （MACHINE_FIELDS：version/universe/type/horizon_days）。
@@ -22,8 +23,7 @@ import datetime as _dt
 import json
 from pathlib import Path
 
-__all__ = ["GUARDED_RELS", "snapshot_guard", "merge_registry", "merge_portfolio",
-           "merge_bars"]
+__all__ = ["GUARDED_RELS", "snapshot_guard", "merge_portfolio", "merge_bars"]
 
 # 机器维护字段（新值胜出）；其余字段用户改动优先
 MACHINE_FIELDS = frozenset({"version", "universe", "type", "horizon_days"})
@@ -87,12 +87,6 @@ def _merge_items(old_items: list, new_items: list, *, key: str) -> tuple[list, d
             info["orphaned"].append(iid)
     info["orphaned"].sort()
     return merged, info
-
-
-def merge_registry(old: dict, new: dict) -> dict:
-    """factors/registry.json 合并：factors 按 id 字段级合并（机器字段新胜）。"""
-    items, info = _merge_items(old.get("factors", []), new.get("factors", []), key="id")
-    return {**new, "factors": items, "_merge": info}
 
 
 def merge_portfolio(old: dict, new: dict) -> dict:

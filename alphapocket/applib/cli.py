@@ -41,6 +41,17 @@ def cmd_clone(args):
     print(json.dumps(res, ensure_ascii=False, indent=2))
 
 
+def cmd_registry_reconcile(args):
+    """注册表对账（D4/4A）：JSON 唯一权威，把代码新增默认指标并入盘上文件。
+
+    fetch 不再自动合并注册表（原样字节回写），本命令是唯一显式升级入口；
+    ``--dry-run`` 只打印将新增/仍 orphan 的条目，不改盘。
+    """
+    from .tools import registry_reconcile
+    res = registry_reconcile({"dry_run": getattr(args, "dry_run", False)}, Ctx())
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+
+
 def cmd_run(args):
     from .runner import run_task
     ctx = Ctx()
@@ -975,7 +986,12 @@ def main():
     f.add_argument("--secid", nargs="+", default=None, help="仅拉取这些 secid（如 --secid 601058.SH 00700.HK）")
     f.set_defaults(fn=cmd_fetch)
 
-    sub.add_parser("clone", help="远端 main → sandbox（AKShare 真实数据）").set_defaults(fn=cmd_clone)
+    sub.add_parser("clone", help="确保工作树 sandbox/repo 就位（D3 单根）").set_defaults(fn=cmd_clone)
+
+    rrc = sub.add_parser("registry-reconcile",
+                         help="注册表对账（D4/4A：并入代码新增指标；--dry-run 只报差异）")
+    rrc.add_argument("--dry-run", action="store_true", help="只打印 added/orphaned 差异，不改盘")
+    rrc.set_defaults(fn=cmd_registry_reconcile)
 
     r = sub.add_parser("run", help="在 sandbox 内执行任务（Task YAML）")
     r.add_argument("task"); r.add_argument("--as-of", default=None)

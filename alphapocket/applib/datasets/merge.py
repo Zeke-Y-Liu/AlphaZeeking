@@ -116,7 +116,7 @@ def apply_policy(spec, old: dict | None, new: dict) -> dict:
     """按 ``spec.merge_policy`` 分派合并策略；old=None（bootstrap 无快照）→ new 原样返回。
 
     ``replace`` / ``registry_merge`` 不在此处理（fetch_all 各自路径：全量重写 /
-    T-R6 merge_registry 写保护合并）——误入 → ValueError（中文）。
+    注册表原样字节回写，D4/4A）——误入 → ValueError（中文）。
     """
     if old is None:
         return new

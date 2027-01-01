@@ -14,6 +14,9 @@ changelog + 门禁校验），REST 层只做参数透传与响应包装：
 数据缺失透明提示（不阻断）：新增/修改携带 dataset 而对应
 ``sandbox/repo/market/<dataset>.json`` 缺失 → 响应附 ``data_missing``
 （含数据集名与提示文案），前端引导前往数据页触发同步。
+
+权威方向（D4/4A）：注册表以 JSON 为**唯一可写权威**（本组端点经 applib 工具直接写
+工作树）；PG 侧 ``registry_snapshots`` 只是只读快照（审计/查询），不参与写入回路。
 """
 from __future__ import annotations
 

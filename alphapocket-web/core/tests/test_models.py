@@ -11,6 +11,7 @@ from app.models import (
     Portfolio,
     Position,
     RebalancePlan,
+    RegistrySnapshot,
     Run,
     Security,
     User,
@@ -28,11 +29,12 @@ EXPECTED_TABLES = {
     "rebalance_plans",
     "exec_orders",
     "audit_log",
+    "registry_snapshots",      # D4/4A：注册表只读快照（JSON 为唯一权威）
 }
 
 MODELS = [
     User, Security, Portfolio, Position, Job,
-    Run, VerifyResult, RebalancePlan, ExecOrder, AuditLog,
+    Run, VerifyResult, RebalancePlan, ExecOrder, AuditLog, RegistrySnapshot,
 ]
 
 
@@ -45,7 +47,7 @@ def _unique_columns(table_name: str) -> set[tuple[str, ...]]:
     }
 
 
-def test_ten_tables_registered() -> None:
+def test_eleven_tables_registered() -> None:
     assert set(Base.metadata.tables) == EXPECTED_TABLES
 
 
@@ -68,6 +70,11 @@ def test_runs_run_uid_unique() -> None:
 
 def test_exec_orders_exec_uid_unique() -> None:
     assert ("exec_uid",) in _unique_columns("exec_orders")
+
+
+def test_registry_snapshot_commit_unique() -> None:
+    """D4/4A：快照按 commit 幂等（同 commit 只允许一行）。"""
+    assert ("commit",) in _unique_columns("registry_snapshots")
 
 
 def test_audit_entity_index_registered() -> None:

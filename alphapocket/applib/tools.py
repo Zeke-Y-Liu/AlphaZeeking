@@ -245,6 +245,41 @@ def engine_metrics_remove(args, ctx):
             "warnings": ["软删完成：条目保留（status=inactive），可 update 复活"]}
 
 
+def registry_reconcile(args, ctx):
+    """注册表对账（D4/4A）：代码内置默认 ⊕ 盘上注册表 → 显式写回唯一工作树。
+
+    ``fetch_all`` 不再自动合并注册表（改为原样字节回写，同步前后逐字节一致），
+    因此"代码新增默认指标 / 公式演进"需要人工触发本工具：
+    - ``dry_run=true`` → 只返回差异（added/orphaned），不改盘；
+    - 默认 → 写回合并结果（用户改动优先；盘上独有条目标 orphan 不删；过
+      ``validate_registry`` 才落盘，非法即拒绝）。
+    """
+    from .engines.base import (export_registry_v2, load_registry_raw, merge_registry,
+                               validate_registry)
+    ctx.ensure_sandbox()
+    path = ctx.local_repo / "factors" / "registry.json"
+    on_disk = load_registry_raw(ctx.local_repo)
+    merged = merge_registry(on_disk, export_registry_v2())
+    errs = validate_registry(merged)
+    if errs:
+        return {"error": "合并结果未通过校验", "details": errs}
+
+    def _ids(reg):
+        return {m.get("id") for e in (reg or {}).get("engines", {}).values()
+                for m in (e.get("metrics") or []) if m.get("id")}
+
+    diff = {"added": sorted(_ids(merged) - _ids(on_disk)),
+            "orphaned": sorted(m["id"] for e in merged["engines"].values()
+                               for m in (e.get("metrics") or []) if m.get("orphan"))}
+    if args.get("dry_run"):
+        return {"dry_run": True, "reconciled": False, "diff": diff,
+                "valid": True, "path": str(path)}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"reconciled": True, "diff": diff, "path": str(path),
+            "note": "已并入代码新增指标；用户改动与 orphan 保持原样（不删条目）"}
+
+
 # ── portfolio ───────────────────────────────────────────
 def _next_trade_date(ctx, as_of):
     """下一交易日 + 休市日历天数（自 as_of 至下一交易日之间的自然日）"""
@@ -817,6 +852,7 @@ TOOLS = {
     "engine.metrics.add":    _tool(engine_metrics_add, "指标新增（formula 须 builtin 内置清单；hypothesis_id 必填；写 sandbox 注册表）"),
     "engine.metrics.update": _tool(engine_metrics_update, "指标修改（部分字段/参数深合并/启停；status 翻转需 hypothesis_id；version 自增）"),
     "engine.metrics.remove": _tool(engine_metrics_remove, "指标移除（软删：status=inactive 条目保留；需 hypothesis_id；可 update 复活）"),
+    "registry.reconcile":    _tool(registry_reconcile, "注册表对账（D4/4A：JSON 唯一权威；并入代码新增指标/公式演进，dry_run 只报差异）"),
     "portfolio.review": _tool(portfolio_review, "cn4 组合复盘：中长期因子+短期20日+下一交易日指引"),
     "portfolio.rebalance_plan": _tool(portfolio_rebalance_plan, "生成拟调仓/评估单（变更建议，需人工确认）"),
     "portfolio.exec_orders": _tool(portfolio_exec_orders, "调仓执行单：目标权重→金额→整手股数委托清单（待人工确认，不自动下单）"),

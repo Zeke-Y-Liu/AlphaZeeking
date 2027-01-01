@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from applib.writeguard import (GUARDED_RELS, merge_bars, merge_portfolio,
-                               merge_registry, snapshot_guard)
+                               snapshot_guard)
 
 MACHINE_BASE = {"factors": [
     {"id": "mom_12_1", "name": "12-1月动量", "type": "alpha", "status": "active",
@@ -17,32 +17,14 @@ MACHINE_BASE = {"factors": [
      "version": "v1.0", "universe": ["CN", "HK", "US"], "horizon_days": 20}]}
 
 
-# ── merge_registry：用户字段保留 / 机器字段新胜 / 新增 / orphan 三分支 ──────
-def test_merge_registry_user_fields_win_and_orphan():
-    old = {"factors": [
-        {**MACHINE_BASE["factors"][0], "status": "paused", "owner": "用户甲"},   # 改动+自定义字段
-        MACHINE_BASE["factors"][1],                                             # 无冲突
-        {"id": "gone_factor", "name": "已下线", "type": "alpha", "status": "active"}]}
-    new = {"factors": [
-        {**MACHINE_BASE["factors"][0], "version": "v1.1"},                      # 机器 bump version
-        {**MACHINE_BASE["factors"][1], "status": "active"},
-        MACHINE_BASE["factors"][2]]}                                            # gone_factor 消失
-    out = merge_registry(old, new)
-    by = {f["id"]: f for f in out["factors"]}
-    # 用户改动胜出（红线 2）：status 冲突保 old；机器字段新胜：version=v1.1
-    assert by["mom_12_1"]["status"] == "paused" and by["mom_12_1"]["version"] == "v1.1"
-    assert by["mom_12_1"]["owner"] == "用户甲"                    # 用户自定义字段保留
-    assert by["val_pe_ttm"]["status"] == "active"                 # 无冲突 → 机器值
-    # orphan 标记不物理删（红线 3）：条目仍在 + 可查询
-    assert by["gone_factor"]["orphan"] is True and by["gone_factor"]["orphaned_at"]
-    assert by["gone_factor"]["name"] == "已下线"
-    assert out["_merge"]["orphaned"] == ["gone_factor"]
-    assert "mom_12_1" in out["_merge"]["user_fields_kept"]
+# ── merge_registry（D4/4A 收敛）：唯一实现在 engines.base.merge_registry ──────
+def test_registry_merge_single_implementation():
+    """注册表合并只有一处实现（engines.base）；writeguard 不再导出重复实现。"""
+    import applib.engines.base as EB
+    import applib.writeguard as WG
 
-
-def test_merge_registry_no_conflict_equals_new():
-    out = merge_registry(MACHINE_BASE, MACHINE_BASE)
-    assert out["factors"] == MACHINE_BASE["factors"] and out["_merge"]["orphaned"] == []
+    assert callable(EB.merge_registry) and "merge_registry" not in WG.__all__
+    assert not hasattr(WG, "merge_registry")
 
 
 # ── merge_portfolio：顶层标量 + positions ─────────────────────────────────

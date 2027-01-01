@@ -380,7 +380,7 @@ def load_registry(repo_dir: Path | str) -> dict:
 def load_registry_raw(repo_dir: Path | str) -> dict | None:
     """原样读取盘上注册表（不校验、不降级）：缺失/JSON 损坏/非 dict → None。
 
-    供 merge_registry（T-R6 写保护）作输入——与 load_registry 的差别：不校验
+    供 merge_registry（显式 reconcile）作输入——与 load_registry 的差别：不校验
     version/schema，盘上内容原样带回（含 v1 旧格式），损坏才返回 None。
     """
     p = Path(repo_dir) / "factors" / "registry.json"
@@ -449,7 +449,11 @@ _METRIC_USER_KEYS = ("status", "params", "scorer", "dim", "market", "dataset",
 
 
 def merge_registry(on_disk: dict | None, defaults: dict) -> dict:
-    """registry 写保护合并（T-R6）：用户盘上改动优先，代码公式演进不丢数据。
+    """registry 合并（唯一实现；D4/4A 起由显式 ``registry.reconcile`` 调用）。
+
+    背景：``fetch_all`` 不再自动合并（注册表不属重建面，改为原样字节回写），
+    因此本函数只在"把代码新增指标并入盘上文件"时使用（CLI ``ap registry-reconcile``
+    / MCP ``registry.reconcile``），语义仍是 T-R6 的写保护合并。
 
     规则（metric 维度，三引擎同构；beta.signals 以 id 为键同规则）：
     1. defaults 有、on_disk 没有 → 补默认条目（新指标自动出现）；
