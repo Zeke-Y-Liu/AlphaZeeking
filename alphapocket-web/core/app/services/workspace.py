@@ -30,6 +30,7 @@ DuckDB 是**单文件单写**：同一 workspace 的 ``sandbox/data/ap.duckdb`` 
 """
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -38,6 +39,8 @@ from pathlib import Path
 from applib.ctx import Ctx
 
 from app.core.config import Settings
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_WS = "default"
 
@@ -74,6 +77,8 @@ class WorkspaceManager:
         - sandbox 侧交由 α ``Ctx.ensure_sandbox()``（repo/data/artifacts/logs/.ap +
           profile.json），不另写一套目录结构；含 D3 旧布局一次性迁移
           （``remote/repo`` 与 ``<ws>/repo/portfolio`` → ``sandbox/repo``）；
+        - 数据面（D5/5B）：工作树为空时按 ``remote/manifest.json`` 取回全量，取不到
+          回落小样本夹具——数据已出 git，新克隆的工作区不再自带 25MB 行情；
         - remote 侧仅保证根目录存在（版本面 ``objects/`` + ``refs.json``；D3 起
           不再有 ``remote/repo`` 工作副本）。
         """
@@ -82,6 +87,12 @@ class WorkspaceManager:
         ctx = Ctx(root=root)
         ctx.ensure_sandbox()
         ctx.remote_dir.mkdir(parents=True, exist_ok=True)
+        try:                                  # 数据不可用不能阻断工作区就绪（同步会再拉）
+            from applib.artifacts import ensure_local_data
+
+            ensure_local_data(ctx)
+        except Exception:                     # noqa: BLE001 - 仅日志，交由同步链显式报错
+            logger.warning("工作区数据初始化失败（不影响目录就绪）：%s", root, exc_info=True)
         return root
 
     # ── 锁：compute（按 ws_name 分桶） ──────────────────────────

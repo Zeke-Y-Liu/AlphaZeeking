@@ -31,6 +31,15 @@ ap-bin/
 ap-data/
 .ck-probe-untracked/
 
+# ===== 数据资产（D5/5B：数据本体不入库，只留 remote/manifest.json）=====
+# 25MB repo 工作副本 + 5.3MB 对象库：按 manifest 从对象存储（无则 ap-data/）取回。
+# 取回/校验：ap data --action pull | verify；离线回落 tests/fixtures/data_small/。
+alphapocket/remote/repo/
+alphapocket/remote/objects/
+# 用户上传物与本地运行状态（checkpoints.json 由 ap run / checkpoint 写入，属运行时）
+.uploads/
+checkpoints.json
+
 # ===== Playwright =====
 e2e/test-results/
 e2e/playwright-report/

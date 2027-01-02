@@ -114,19 +114,22 @@ def repo_clone(args: dict, ctx: Ctx) -> dict:
     """确保工作树就位（单根：``sandbox/repo``），并在无基线时打首个 commit。
 
     生产（云端版本服务）为 HTTPS 增量拉取；α 下工作树即唯一副本——首次调用
-    ``ensure_sandbox()`` 已把旧 ``remote/repo`` 快照迁移过来（D3 迁移），此处只
-    补种子与基线 commit，不再有 rmtree+copytree。
+    ``ensure_sandbox()`` 已把旧 ``remote/repo`` 快照迁移过来（D3 迁移）。
+    数据来源（D5/5B）：已有工作树 → 原样保留；否则按 ``remote/manifest.json``
+    从对象存储/本地缓存取回全量；再不行回落小样本夹具（``tests/fixtures/data_small``），
+    保证无网络、未下载全量数据时 ``ap clone`` 仍可用。
     """
-    from .seed import seed_remote
+    from .artifacts import ensure_local_data
     ctx.ensure_sandbox()
-    seeded = seed_remote(ctx.local_repo)
+    data = ensure_local_data(ctx)
+    seeded = data.get("source") in ("fixture", "seed")     # 是否由夹具/种子生成
     head = (json.loads(ctx.refs_file.read_text()).get("main")
             if ctx.refs_file.exists() else None)
     if head is None:  # 首次：为工作树建基线 commit（等价旧"远端 main 基线"）
         c = make_commit(ctx, ctx.local_repo, "init: baseline snapshot")
         head = c["commit"]
-    return {"cloned": True, "remote_seeded": seeded, "head": head[:12],
-            "files": len(_repo_files(ctx.local_repo))}
+    return {"cloned": True, "remote_seeded": seeded, "data_source": data.get("source"),
+            "head": head[:12], "files": len(_repo_files(ctx.local_repo))}
 
 
 def repo_status(args: dict, ctx: Ctx) -> dict:

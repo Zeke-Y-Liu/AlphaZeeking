@@ -52,6 +52,33 @@ def cmd_registry_reconcile(args):
     print(json.dumps(res, ensure_ascii=False, indent=2))
 
 
+def cmd_data(args):
+    """数据资产托管（D5/5B）：manifest / 上传 / 下载 / 校验 / 总览。
+
+    ``remote/repo`` 与 ``remote/objects`` 已出 git；本命令按 ``remote/manifest.json``
+    与对象存储（无则 ``AP_DATA_DIR`` 本地缓存，即 5C 降级）完成搬运与对账。
+    """
+    from . import artifacts as A
+    ctx = Ctx()
+    action = getattr(args, "action", "status")
+    datasets = tuple(args.dataset) if getattr(args, "dataset", None) else A.DATASETS
+    if action == "manifest":
+        res = A.build_manifest(ctx, datasets)
+    elif action == "push":
+        res = A.upload(ctx, datasets)
+    elif action == "pull":
+        ctx.ensure_sandbox()                  # 建目录（含 D3 旧布局迁移）
+        res = A.download(ctx, datasets, force=getattr(args, "force", False))
+        ctx._adopt_legacy_layout()            # 拉回 remote/repo 后同步到工作树 sandbox/repo
+    elif action == "verify":
+        res = A.verify(ctx)
+    else:
+        res = A.status(ctx)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    if action == "verify" and not res.get("ok"):
+        sys.exit(1)
+
+
 def cmd_run(args):
     from .runner import run_task
     ctx = Ctx()
@@ -979,7 +1006,7 @@ def main():
 
     sub.add_parser("auth", help="PAT 登录（Device Code Flow + TOTP）").set_defaults(fn=cmd_auth)
 
-    f = sub.add_parser("fetch", help="AKShare 真实数据 → remote/repo（含溯源+PIT规则）")
+    f = sub.add_parser("fetch", help="AKShare 真实数据 → sandbox/repo（含溯源+PIT规则）")
     f.add_argument("--start", default="2021-01-01", help="行情起始日（默认 2021-01-01，覆盖五年分位+250日因子）")
     f.add_argument("--mode", default=None, help="拉取模式：bootstrap（默认，重建+全量）/ "
                                                 "incremental（快照+按 secid 增量合并）/ refresh（重建+窗口重拉，须 --secid）")
@@ -992,6 +1019,15 @@ def main():
                          help="注册表对账（D4/4A：并入代码新增指标；--dry-run 只报差异）")
     rrc.add_argument("--dry-run", action="store_true", help="只打印 added/orphaned 差异，不改盘")
     rrc.set_defaults(fn=cmd_registry_reconcile)
+
+    dt = sub.add_parser("data", help="数据资产托管（D5/5B：manifest / 上传 / 下载 / 校验）")
+    dt.add_argument("--action", default="status",
+                    choices=["status", "manifest", "push", "pull", "verify"],
+                    help="status 总览（默认）/ manifest 重算清单 / push 上传 / pull 下载 / verify 对账")
+    dt.add_argument("--dataset", nargs="+", default=None, choices=["repo", "objects"],
+                    help="仅处理指定数据集（默认 repo+objects）")
+    dt.add_argument("--force", action="store_true", help="pull 时覆盖本地不一致的数据")
+    dt.set_defaults(fn=cmd_data)
 
     r = sub.add_parser("run", help="在 sandbox 内执行任务（Task YAML）")
     r.add_argument("task"); r.add_argument("--as-of", default=None)

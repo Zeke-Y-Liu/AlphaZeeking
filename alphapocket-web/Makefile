@@ -117,6 +117,17 @@ seed-local:
 psql-local:
 	PGPASSWORD=$${PGPASSWORD:-ap} psql -h 127.0.0.1 -U ap -d ap
 
+# ---------------- 数据资产（D5/5B：manifest + 对象存储；无 MinIO 时 5C 降级）----------------
+.PHONY: data-pull data-verify
+
+## data-pull: 按 alphapocket/remote/manifest.json 取回数据（无 MinIO 时读 ap-data/ 本地缓存）
+data-pull:
+	cd $(ALPHA_KERNEL) && $(abspath $(CORE_VENV)/bin/ap) data --action pull
+
+## data-verify: 校验盘上数据与 manifest（sha256 归档 + tree 摘要）
+data-verify:
+	cd $(ALPHA_KERNEL) && $(abspath $(CORE_VENV)/bin/ap) data --action verify
+
 # ---------------- AP-Checkpoint（docs/CHECKPOINT-PLAN.md）----------------
 .PHONY: ck-build ck-restore ck-push ck-pull ck-probe
 
